@@ -16,7 +16,10 @@ const publicAccount = (account) => ({
     id: account.MaTK,
     name: account.HoTen,
     email: account.Email,
-    role: account.VaiTro
+    role: account.VaiTro,
+    phone: account.SoDienThoai || "",
+    dateOfBirth: account.NgaySinh || "",
+    gender: account.GioiTinh || ""
 });
 
 const registerCustomer = async (req, res) => {
@@ -34,8 +37,8 @@ const registerCustomer = async (req, res) => {
     const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
     const cleanPhone = typeof phone === "string" ? phone.replace(/[\s()-]/g, "") : "";
 
-    if (!cleanName || cleanName.length > 150 ||
-        !emailPattern.test(cleanEmail) || cleanEmail.length > 254 ||
+    if (!cleanName || cleanName.length > 100 ||
+        !emailPattern.test(cleanEmail) || cleanEmail.length > 100 ||
         !phonePattern.test(cleanPhone)) {
         return res.status(400).json({
             success: false,
@@ -175,6 +178,75 @@ const getCurrentAccount = async (req, res) => {
     }
 };
 
+const updateCustomerProfile = async (req, res) => {
+    const { fullName, phone, dateOfBirth, gender } = req.body || {};
+    const cleanName = typeof fullName === "string" ? fullName.trim() : "";
+    const cleanPhone = typeof phone === "string" ? phone.replace(/[\s()-]/g, "") : "";
+    if ((dateOfBirth !== undefined && typeof dateOfBirth !== "string") ||
+        (gender !== undefined && typeof gender !== "string")) {
+        return res.status(400).json({
+            success: false,
+            message: "Thông tin cá nhân không hợp lệ."
+        });
+    }
+
+    const cleanDateOfBirth = dateOfBirth || "";
+
+    if (!cleanName || cleanName.length > 150 || !phonePattern.test(cleanPhone)) {
+        return res.status(400).json({
+            success: false,
+            message: "Vui lòng kiểm tra họ tên và số điện thoại."
+        });
+    }
+
+    if (cleanDateOfBirth && (
+        !/^\d{4}-\d{2}-\d{2}$/.test(cleanDateOfBirth) ||
+        Number.isNaN(Date.parse(`${cleanDateOfBirth}T00:00:00Z`)) ||
+        new Date(`${cleanDateOfBirth}T00:00:00Z`).toISOString().slice(0, 10) !== cleanDateOfBirth
+    )) {
+        return res.status(400).json({
+            success: false,
+            message: "Ngày sinh không hợp lệ."
+        });
+    }
+
+    if (gender && !["Nam", "Nữ", "Khác"].includes(gender)) {
+        return res.status(400).json({
+            success: false,
+            message: "Giới tính không hợp lệ."
+        });
+    }
+
+    try {
+        await authModel.updateCustomerProfile(req.account.MaTK, {
+            fullName: cleanName,
+            phone: cleanPhone,
+            dateOfBirth: cleanDateOfBirth,
+            gender: gender || null
+        });
+
+        const account = await authModel.findAccountById(req.account.MaTK);
+        res.json({
+            success: true,
+            message: "Đã cập nhật thông tin cá nhân.",
+            data: { account: publicAccount(account) }
+        });
+    } catch (error) {
+        if (error.code === "ER_DUP_ENTRY") {
+            return res.status(409).json({
+                success: false,
+                message: "Số điện thoại đã được sử dụng."
+            });
+        }
+
+        console.error("Lỗi cập nhật thông tin khách hàng:", error);
+        res.status(500).json({
+            success: false,
+            message: "Không thể cập nhật thông tin lúc này."
+        });
+    }
+};
+
 const logout = (req, res) => {
     res.clearCookie(SESSION_COOKIE, sessionCookieOptions(0));
     res.json({ success: true, message: "Đã đăng xuất." });
@@ -185,5 +257,6 @@ module.exports = {
     loginCustomer: login("khach_hang"),
     loginStaff: login("nhan_vien"),
     logout,
-    registerCustomer
+    registerCustomer,
+    updateCustomerProfile
 };

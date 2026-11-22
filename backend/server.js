@@ -1,5 +1,6 @@
 const express = require("express");
 const cors = require("cors");
+const path = require("path");
 require("dotenv").config();
 
 const db = require("./config/database");
@@ -7,6 +8,8 @@ const homeRoutes = require("./routes/homeRoutes");
 const productRoutes = require("./routes/productRoutes");
 const danhMucRoutes = require("./routes/danhMucRoutes");
 const authRoutes = require("./routes/authRoutes");
+const cartRoutes = require("./routes/cartRoutes");
+const customerAccountRoutes = require("./routes/customerAccountRoutes");
 
 const app = express();
 
@@ -18,11 +21,21 @@ app.use(cors({
     origin: frontendOrigin,
     credentials: true
 }));
+app.use("/uploads/product-images", express.static(
+    path.join(__dirname, "uploads", "product-images"),
+    {
+        fallthrough: false,
+        index: false,
+        setHeaders: (res) => res.setHeader("X-Content-Type-Options", "nosniff")
+    }
+));
 app.use(express.json());
 
 app.use("/api/auth", authRoutes);
+app.use("/api/customer", customerAccountRoutes);
 app.use("/api/products", productRoutes);
 app.use("/api/categories", danhMucRoutes);
+app.use("/api/cart", cartRoutes);
 // =========================
 // ROUTES
 // =========================

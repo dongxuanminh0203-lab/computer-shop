@@ -60,13 +60,41 @@ const createCustomer = async ({
     passwordHash
 }) => {
     await ensureAuthSchema();
-    const [result] = await db.query(`
-        INSERT INTO TaiKhoan
-            (HoTen, Email, SoDienThoai, NgaySinh, GioiTinh, MatKhau, VaiTro)
-        VALUES (?, ?, ?, ?, ?, ?, 'khach_hang')
-    `, [fullName, email, phone, dateOfBirth || null, gender || null, passwordHash]);
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+        const [result] = await connection.query(`
+            INSERT INTO TaiKhoan
+                (HoTen, Email, SoDienThoai, NgaySinh, GioiTinh, MatKhau, VaiTro)
+            VALUES (?, ?, ?, ?, ?, ?, 'khach_hang')
+        `, [fullName, email, phone, dateOfBirth || null, gender || null, passwordHash]);
 
-    return result.insertId;
+        const legacyGender = gender === "Nữ"
+            ? "Nu"
+            : gender === "Khác"
+                ? "Khac"
+                : gender || null;
+        await connection.query(`
+            INSERT INTO khachhang
+                (HoTen, Email, SDT, MatKhau, NgaySinh, GioiTinh)
+            VALUES (?, ?, ?, ?, ?, ?)
+        `, [
+            fullName,
+            email,
+            phone || null,
+            passwordHash,
+            dateOfBirth || null,
+            legacyGender,
+        ]);
+        await connection.commit();
+
+        return result.insertId;
+    } catch (error) {
+        await connection.rollback();
+        throw error;
+    } finally {
+        connection.release();
+    }
 };
 
 const findCustomerByIdentifier = async (identifier) => {
@@ -96,7 +124,9 @@ const findStaffByIdentifier = async (identifier) => {
 const findAccountById = async (id) => {
     await ensureAuthSchema();
     const [rows] = await db.query(`
-        SELECT MaTK, HoTen, Email, SoDienThoai, VaiTro, TrangThai
+        SELECT MaTK, HoTen, Email, SoDienThoai,
+            DATE_FORMAT(NgaySinh, '%Y-%m-%d') AS NgaySinh,
+            GioiTinh, VaiTro, TrangThai
         FROM TaiKhoan
         WHERE MaTK = ?
         LIMIT 1
@@ -105,10 +135,63 @@ const findAccountById = async (id) => {
     return rows[0] || null;
 };
 
+const updateCustomerProfile = async (id, {
+    fullName,
+    phone,
+    dateOfBirth,
+    gender
+}) => {
+    await ensureAuthSchema();
+    await db.query(`
+        UPDATE TaiKhoan
+        SET HoTen = ?, SoDienThoai = ?, NgaySinh = ?, GioiTinh = ?
+        WHERE MaTK = ? AND VaiTro = 'khach_hang'
+    `, [fullName, phone, dateOfBirth || null, gender || null, id]);
+};
+
+const findCustomerPasswordById = async (id) => {
+    await ensureAuthSchema();
+    const [rows] = await db.query(`
+        SELECT Email, MatKhau
+        FROM TaiKhoan
+        WHERE MaTK = ? AND VaiTro = 'khach_hang'
+        LIMIT 1
+    `, [id]);
+
+    return rows[0] || null;
+};
+
+const updateCustomerPassword = async (id, email, passwordHash) => {
+    await ensureAuthSchema();
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+        await connection.query(`
+            UPDATE TaiKhoan
+            SET MatKhau = ?
+            WHERE MaTK = ? AND VaiTro = 'khach_hang'
+        `, [passwordHash, id]);
+        await connection.query(`
+            UPDATE khachhang
+            SET MatKhau = ?
+            WHERE LOWER(Email) = LOWER(?)
+        `, [passwordHash, email]);
+        await connection.commit();
+    } catch (error) {
+        await connection.rollback();
+        throw error;
+    } finally {
+        connection.release();
+    }
+};
+
 module.exports = {
     createCustomer,
     ensureAuthSchema,
     findAccountById,
     findCustomerByIdentifier,
-    findStaffByIdentifier
+    findCustomerPasswordById,
+    findStaffByIdentifier,
+    updateCustomerPassword,
+    updateCustomerProfile
 };

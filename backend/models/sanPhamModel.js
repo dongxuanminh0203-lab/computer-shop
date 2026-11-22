@@ -1,4 +1,14 @@
 const db = require("../config/database");
+const crypto = require("crypto");
+const productReviewModel = require("./productReviewModel");
+
+const imageUrlSql = (imageAlias, productAlias) => `
+    CASE
+        WHEN ${imageAlias}.DuLieuAnh IS NOT NULL
+            THEN CONCAT('/api/products/', ${productAlias}.MaSP, '/images/', ${imageAlias}.MaHA)
+        ELSE ${imageAlias}.DuongDan
+    END
+`;
 
 // Lấy tất cả sản phẩm
 const getAllProducts = async () => {
@@ -20,7 +30,7 @@ const getAllProducts = async () => {
             h.TenHang,
             dm.TenDM,
             (
-                SELECT ha.DuongDan
+                SELECT ${imageUrlSql("ha", "sp")}
                 FROM HinhAnh ha
                 WHERE ha.MaSP = sp.MaSP
                 ORDER BY ha.LaAnhChinh DESC, ha.MaHA ASC
@@ -56,7 +66,7 @@ const getFeaturedProducts = async () => {
             h.TenHang,
             dm.TenDM,
             (
-                SELECT ha.DuongDan
+                SELECT ${imageUrlSql("ha", "sp")}
                 FROM HinhAnh ha
                 WHERE ha.MaSP = sp.MaSP
                 ORDER BY ha.LaAnhChinh DESC, ha.MaHA ASC
@@ -82,7 +92,7 @@ const getProductById = async (id) => {
             h.TenHang,
             dm.TenDM,
             (
-                SELECT ha.DuongDan
+                SELECT ${imageUrlSql("ha", "sp")}
                 FROM HinhAnh ha
                 WHERE ha.MaSP = sp.MaSP
                 ORDER BY ha.LaAnhChinh DESC, ha.MaHA ASC
@@ -94,12 +104,36 @@ const getProductById = async (id) => {
         WHERE sp.MaSP = ?
     `, [id]);
 
-    return rows[0];
+    if (!rows[0]) {
+        return null;
+    }
+
+    const [images] = await db.query(`
+        SELECT ${imageUrlSql("ha", "sp")} AS DuongDan
+        FROM HinhAnh ha
+        JOIN SanPham sp ON sp.MaSP = ha.MaSP
+        WHERE ha.MaSP = ?
+        ORDER BY ha.LaAnhChinh DESC, ha.MaHA ASC
+    `, [id]);
+
+    return {
+        ...rows[0],
+        DanhSachAnh: images.map((image) => image.DuongDan)
+    };
 };
 
+const getProductImage = async (productId, imageId) => {
+    const [rows] = await db.query(`
+        SELECT DuLieuAnh, LoaiMime
+        FROM HinhAnh
+        WHERE MaSP = ? AND MaHA = ? AND DuLieuAnh IS NOT NULL
+    `, [productId, imageId]);
+
+    return rows[0] || null;
+};
 
 // Thêm sản phẩm
-const createProduct = async (productData) => {
+const createProduct = async (productData, files = []) => {
     const connection = await db.getConnection();
 
     try {
@@ -117,7 +151,8 @@ const createProduct = async (productData) => {
             SoLuongTon,
             BaoHanh,
             TrangThai,
-            DuongDanAnh
+            DuongDanAnh,
+            DanhSachAnh
         } = productData;
 
         const [result] = await connection.query(
@@ -155,15 +190,31 @@ const createProduct = async (productData) => {
 
         const maSP = result.insertId;
 
-        if (DuongDanAnh) {
+        const imagePaths = Array.isArray(DanhSachAnh)
+            ? [...new Set(DanhSachAnh.map((image) => image.trim()).filter(Boolean))]
+            : DuongDanAnh
+                ? [DuongDanAnh]
+                : [];
+
+        for (const [index, image] of imagePaths.entries()) {
             await connection.query(
-                `
-                INSERT INTO HinhAnh
-                (MaSP, DuongDan, LaAnhChinh)
-                VALUES (?, ?, 1)
-                `,
-                [maSP, DuongDanAnh]
+                "INSERT INTO HinhAnh (MaSP, DuongDan, LaAnhChinh) VALUES (?, ?, ?)",
+                [maSP, image, index === 0 ? 1 : 0]
             );
+        }
+
+        for (const [index, file] of files.entries()) {
+            await connection.query(`
+                INSERT INTO HinhAnh
+                    (MaSP, DuongDan, LaAnhChinh, DuLieuAnh, LoaiMime)
+                VALUES (?, ?, ?, ?, ?)
+            `, [
+                maSP,
+                `mysql:product-image/${crypto.randomUUID()}`,
+                imagePaths.length === 0 && index === 0 ? 1 : 0,
+                file.buffer,
+                file.mimetype
+            ]);
         }
 
         await connection.commit();
@@ -181,10 +232,208 @@ const createProduct = async (productData) => {
     }
 };
 
+const getImagePaths = (productData) => {
+    const paths = Array.isArray(productData.DanhSachAnh)
+        ? productData.DanhSachAnh
+        : productData.DuongDanAnh
+            ? [productData.DuongDanAnh]
+            : [];
+
+    return [...new Set(paths.map((image) => image.trim()).filter(Boolean))];
+};
+
+const updateProduct = async (id, productData, files = []) => {
+    const connection = await db.getConnection();
+
+    try {
+        await connection.beginTransaction();
+        const [existingProducts] = await connection.query(
+            "SELECT MaSP FROM SanPham WHERE MaSP = ? FOR UPDATE",
+            [id]
+        );
+        if (existingProducts.length === 0) {
+            await connection.rollback();
+            return null;
+        }
+
+        const {
+            MaSKU,
+            MaHang,
+            MaDM,
+            TenSP,
+            MoTa,
+            GiaNhap,
+            GiaBan,
+            GiaCu,
+            SoLuongTon,
+            BaoHanh,
+            TrangThai
+        } = productData;
+
+        await connection.query(`
+            UPDATE SanPham
+            SET MaSKU = ?, MaHang = ?, MaDM = ?, TenSP = ?, MoTa = ?,
+                GiaNhap = ?, GiaBan = ?, GiaCu = ?, SoLuongTon = ?,
+                BaoHanh = ?, TrangThai = ?
+            WHERE MaSP = ?
+        `, [
+            MaSKU,
+            MaHang,
+            MaDM,
+            TenSP,
+            MoTa || null,
+            GiaNhap || 0,
+            GiaBan,
+            GiaCu || null,
+            SoLuongTon || 0,
+            BaoHanh || null,
+            TrangThai || "ConHang",
+            id
+        ]);
+
+        const imagePaths = getImagePaths(productData);
+        const [existingImages] = await connection.query(`
+            SELECT MaHA, DuongDan
+            FROM HinhAnh
+            WHERE MaSP = ?
+        `, [id]);
+        const imagesById = new Map(
+            existingImages.map((image) => [image.MaHA, image])
+        );
+        const preservedIds = new Set();
+        const orderedImages = imagePaths.map((image) => {
+            const blobMatch = image.match(/\/api\/products\/(\d+)\/images\/(\d+)$/);
+            const existing = blobMatch && Number(blobMatch[1]) === Number(id)
+                ? imagesById.get(Number(blobMatch[2]))
+                : existingImages.find((item) => item.DuongDan === image);
+
+            if (existing) {
+                preservedIds.add(existing.MaHA);
+                return { id: existing.MaHA };
+            }
+
+            return { url: image };
+        });
+
+        const idsToRemove = existingImages
+            .filter((image) => !preservedIds.has(image.MaHA))
+            .map((image) => image.MaHA);
+        if (idsToRemove.length > 0) {
+            await connection.query(
+                `DELETE FROM HinhAnh WHERE MaSP = ? AND MaHA IN (${idsToRemove.map(() => "?").join(",")})`,
+                [id, ...idsToRemove]
+            );
+        }
+        if (preservedIds.size > 0) {
+            await connection.query(
+                `UPDATE HinhAnh SET LaAnhChinh = 0 WHERE MaSP = ? AND MaHA IN (${[...preservedIds].map(() => "?").join(",")})`,
+                [id, ...preservedIds]
+            );
+        }
+
+        let hasPrimaryImage = false;
+        for (const image of orderedImages) {
+            if (image.id !== undefined) {
+                if (!hasPrimaryImage) {
+                    await connection.query(
+                        "UPDATE HinhAnh SET LaAnhChinh = 1 WHERE MaSP = ? AND MaHA = ?",
+                        [id, image.id]
+                    );
+                    hasPrimaryImage = true;
+                }
+                continue;
+            }
+
+            await connection.query(
+                "INSERT INTO HinhAnh (MaSP, DuongDan, LaAnhChinh) VALUES (?, ?, ?)",
+                [id, image.url, hasPrimaryImage ? 0 : 1]
+            );
+            hasPrimaryImage = true;
+        }
+
+        for (const file of files) {
+            await connection.query(`
+                INSERT INTO HinhAnh
+                    (MaSP, DuongDan, LaAnhChinh, DuLieuAnh, LoaiMime)
+                VALUES (?, ?, ?, ?, ?)
+            `, [
+                id,
+                `mysql:product-image/${crypto.randomUUID()}`,
+                hasPrimaryImage ? 0 : 1,
+                file.buffer,
+                file.mimetype
+            ]);
+            hasPrimaryImage = true;
+        }
+
+        const [products] = await connection.query(`
+            SELECT sp.*, h.TenHang, dm.TenDM,
+                (
+                    SELECT ${imageUrlSql("ha", "sp")}
+                    FROM HinhAnh ha
+                    WHERE ha.MaSP = sp.MaSP
+                    ORDER BY ha.LaAnhChinh DESC, ha.MaHA ASC
+                    LIMIT 1
+                ) AS AnhChinh
+            FROM SanPham sp
+            INNER JOIN Hang h ON sp.MaHang = h.MaHang
+            INNER JOIN DanhMuc dm ON sp.MaDM = dm.MaDM
+            WHERE sp.MaSP = ?
+        `, [id]);
+        const [images] = await connection.query(`
+            SELECT ${imageUrlSql("ha", "sp")} AS DuongDan
+            FROM HinhAnh ha
+            JOIN SanPham sp ON sp.MaSP = ha.MaSP
+            WHERE ha.MaSP = ?
+            ORDER BY ha.LaAnhChinh DESC, ha.MaHA ASC
+        `, [id]);
+
+        await connection.commit();
+        return {
+            ...products[0],
+            DanhSachAnh: images.map((image) => image.DuongDan)
+        };
+    } catch (error) {
+        await connection.rollback();
+        throw error;
+    } finally {
+        connection.release();
+    }
+};
+
+const deleteProduct = async (id) => {
+    const connection = await db.getConnection();
+
+    try {
+        await connection.beginTransaction();
+
+        await connection.query(
+            "DELETE FROM HinhAnh WHERE MaSP = ?",
+            [id]
+        );
+        await productReviewModel.deleteReviewsForProduct(connection, id);
+        const [result] = await connection.query(
+            "DELETE FROM SanPham WHERE MaSP = ?",
+            [id]
+        );
+        await connection.commit();
+
+        return result.affectedRows > 0;
+    } catch (error) {
+        await connection.rollback();
+        throw error;
+    } finally {
+        connection.release();
+    }
+};
+
 
 module.exports = {
     getAllProducts,
     getFeaturedProducts,
     getProductById,
-    createProduct
+    getProductImage,
+    createProduct,
+    updateProduct,
+    deleteProduct
 };
