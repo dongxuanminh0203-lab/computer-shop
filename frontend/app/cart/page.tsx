@@ -374,8 +374,9 @@ export default function CartPage() {
 
                             <button
                                 className="mt-5 w-full rounded-lg bg-green-700 px-4 py-3 font-semibold text-white transition hover:bg-green-800"
-                                onClick={() => setStatusMessage("Chức năng thanh toán đang được hoàn thiện.")}
+                                disabled={cart.length === 0}
                                 type="button"
+                                onClick={() => window.location.assign("/checkout")}
                             >
                                 Tiến hành thanh toán →
                             </button>

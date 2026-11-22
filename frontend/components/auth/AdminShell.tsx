@@ -9,6 +9,7 @@ import { getCurrentAccount, logout, type Account } from "@/services/authService"
 const navigation = [
     { href: "/admin", label: "Tổng quan", icon: "overview" },
     { href: "/admin/products", label: "Sản phẩm", icon: "products" },
+    { href: "/admin/orders", label: "Đơn hàng", icon: "orders" },
 ] as const;
 
 function NavigationLinks({ mobile = false }: { mobile?: boolean }) {
@@ -50,7 +51,7 @@ function NavigationLinks({ mobile = false }: { mobile?: boolean }) {
     );
 }
 
-function NavIcon({ name }: { name: "overview" | "products" }) {
+function NavIcon({ name }: { name: "overview" | "products" | "orders" }) {
     return (
         <svg
             aria-hidden="true"
@@ -68,6 +69,11 @@ function NavIcon({ name }: { name: "overview" | "products" }) {
                     <rect height="5" rx="1.5" width="8" x="13" y="3" />
                     <rect height="8" rx="1.5" width="8" x="13" y="12" />
                     <rect height="5" rx="1.5" width="8" x="3" y="15" />
+                </>
+            ) : name === "orders" ? (
+                <>
+                    <path d="M6 3h12v18H6z" />
+                    <path d="M9 7h6M9 11h6M9 15h4" />
                 </>
             ) : (
                 <>
@@ -154,7 +160,11 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
         );
     }
 
-    const pageTitle = pathname === "/admin/products" ? "Sản phẩm" : "Tổng quan";
+    const pageTitle = pathname === "/admin/products"
+        ? "Sản phẩm"
+        : pathname.startsWith("/admin/orders")
+            ? "Đơn hàng"
+            : "Tổng quan";
 
     return (
         <div className="min-h-screen bg-[#f6f8fb] text-slate-900">
