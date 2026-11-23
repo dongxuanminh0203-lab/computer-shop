@@ -8,6 +8,8 @@ export interface Account {
     phone: string;
     dateOfBirth: string;
     gender: string;
+    status?: "hoat_dong" | "vo_hieu_hoa";
+    createdAt?: string;
 }
 
 interface ApiResponse<T> {
@@ -85,4 +87,64 @@ export async function updateCustomerProfile(data: {
 
 export async function logout() {
     return request<never>("/logout", { method: "POST", body: "{}" });
+}
+
+export async function getManagedAccounts(
+    role: AccountRole,
+    search = ""
+) {
+    const params = new URLSearchParams({ role });
+    if (search.trim()) params.set("search", search.trim());
+    return request<{ items: Account[] }>(`/admin/accounts?${params}`, {
+        method: "GET",
+    });
+}
+
+export async function createManagedAccount(data: {
+    role: AccountRole;
+    fullName: string;
+    email: string;
+    phone: string;
+    dateOfBirth: string;
+    gender: string;
+    password: string;
+}) {
+    return request<{ account: Account }>("/admin/accounts", {
+        method: "POST",
+        body: JSON.stringify(data),
+    });
+}
+
+export async function updateManagedAccount(
+    accountId: number,
+    data: {
+        role: AccountRole;
+        fullName: string;
+        email: string;
+        phone: string;
+        dateOfBirth: string;
+        gender: string;
+    }
+) {
+    return request<{ account: Account }>(`/admin/accounts/${accountId}`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+    });
+}
+
+export async function updateManagedAccountStatus(
+    accountId: number,
+    role: AccountRole,
+    status: "hoat_dong" | "vo_hieu_hoa"
+) {
+    return request<never>(`/admin/accounts/${accountId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ role, status }),
+    });
+}
+
+export async function deleteManagedStaff(accountId: number) {
+    return request<never>(`/admin/accounts/${accountId}/staff`, {
+        method: "DELETE",
+    });
 }

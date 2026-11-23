@@ -67,9 +67,7 @@ export interface ProductInput {
     GiaNhap: number;
     GiaBan: number;
     GiaCu: number | null;
-    SoLuongTon: number;
     BaoHanh: number;
-    TrangThai: string;
     DuongDanAnh: string;
     DanhSachAnh: string[];
 }
@@ -312,6 +310,23 @@ export async function updateProduct(
         ...result,
         data: resolveProductImages(result.data as Product),
     } as { message: string; data: Product };
+}
+
+export async function updateInventory(
+    id: number,
+    data: { SoLuongTon: number; TrangThai: "ConHang" | "SapHet" | "NgungBan" },
+): Promise<string> {
+    const response = await fetch(`${API_URL}/api/products/${id}/inventory`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+        throw new Error(result.message || "Không thể cập nhật kho hàng");
+    }
+    return result.message;
 }
 
 export async function deleteProduct(id: number): Promise<string> {

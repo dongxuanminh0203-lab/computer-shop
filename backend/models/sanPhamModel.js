@@ -248,13 +248,14 @@ const updateProduct = async (id, productData, files = []) => {
     try {
         await connection.beginTransaction();
         const [existingProducts] = await connection.query(
-            "SELECT MaSP FROM SanPham WHERE MaSP = ? FOR UPDATE",
+            "SELECT MaSP, SoLuongTon, TrangThai FROM SanPham WHERE MaSP = ? FOR UPDATE",
             [id]
         );
         if (existingProducts.length === 0) {
             await connection.rollback();
             return null;
         }
+        const existingProduct = existingProducts[0];
 
         const {
             MaSKU,
@@ -285,9 +286,13 @@ const updateProduct = async (id, productData, files = []) => {
             GiaNhap || 0,
             GiaBan,
             GiaCu || null,
-            SoLuongTon || 0,
+            productData.SoLuongTon !== undefined
+                ? productData.SoLuongTon
+                : existingProduct.SoLuongTon,
             BaoHanh || null,
-            TrangThai || "ConHang",
+            productData.TrangThai !== undefined
+                ? productData.TrangThai
+                : existingProduct.TrangThai,
             id
         ]);
 
@@ -401,6 +406,16 @@ const updateProduct = async (id, productData, files = []) => {
     }
 };
 
+const updateInventory = async (id, stock, status) => {
+    const [result] = await db.query(`
+        UPDATE SanPham
+        SET SoLuongTon = ?, TrangThai = ?
+        WHERE MaSP = ?
+    `, [stock, status, id]);
+
+    return result.affectedRows > 0;
+};
+
 const deleteProduct = async (id) => {
     const connection = await db.getConnection();
 
@@ -435,5 +450,6 @@ module.exports = {
     getProductImage,
     createProduct,
     updateProduct,
+    updateInventory,
     deleteProduct
 };

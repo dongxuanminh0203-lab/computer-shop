@@ -258,6 +258,40 @@ const updateProduct = async (req, res) => {
     }
 };
 
+const updateInventory = async (req, res) => {
+    const stock = Number(req.body?.SoLuongTon);
+    const status = req.body?.TrangThai;
+
+    if (!Number.isSafeInteger(stock) || stock < 0 ||
+        !["ConHang", "SapHet", "NgungBan"].includes(status)) {
+        return res.status(400).json({
+            success: false,
+            message: "Số lượng tồn và trạng thái kho không hợp lệ"
+        });
+    }
+
+    try {
+        const updated = await sanPhamModel.updateInventory(req.params.id, stock, status);
+        if (!updated) {
+            return res.status(404).json({
+                success: false,
+                message: "Không tìm thấy sản phẩm"
+            });
+        }
+
+        res.json({
+            success: true,
+            message: "Cập nhật kho hàng thành công"
+        });
+    } catch (error) {
+        console.error("Lỗi cập nhật kho hàng:", error);
+        res.status(500).json({
+            success: false,
+            message: "Không thể cập nhật kho hàng"
+        });
+    }
+};
+
 const deleteProduct = async (req, res) => {
     try {
         const deleted = await sanPhamModel.deleteProduct(req.params.id);
@@ -297,5 +331,6 @@ module.exports = {
     getProductImage,
     createProduct,
     updateProduct,
+    updateInventory,
     deleteProduct
 };

@@ -63,9 +63,7 @@ export default function ProductManager({
         GiaNhap: "",
         GiaBan: "",
         GiaCu: "",
-        SoLuongTon: "",
         BaoHanh: "",
-        TrangThai: "ConHang",
         DuongDanAnh: "",
     });
 
@@ -203,9 +201,7 @@ export default function ProductManager({
             GiaNhap: "",
             GiaBan: "",
             GiaCu: "",
-            SoLuongTon: "",
             BaoHanh: "",
-            TrangThai: "ConHang",
             DuongDanAnh: "",
         });
         setSelectedImages([]);
@@ -233,9 +229,7 @@ export default function ProductManager({
                 GiaNhap: String(product.GiaNhap),
                 GiaBan: String(product.GiaBan),
                 GiaCu: product.GiaCu === null ? "" : String(product.GiaCu),
-                SoLuongTon: String(product.SoLuongTon),
                 BaoHanh: product.BaoHanh === null ? "" : String(product.BaoHanh),
-                TrangThai: product.TrangThai,
                 DuongDanAnh: (product.DanhSachAnh ??
                     (product.AnhChinh ? [product.AnhChinh] : [])).join("\n"),
             });
@@ -560,9 +554,7 @@ export default function ProductManager({
                 GiaCu: form.GiaCu
                     ? Number(form.GiaCu)
                     : null,
-                SoLuongTon: Number(form.SoLuongTon),
                 BaoHanh: Number(form.BaoHanh),
-                TrangThai: form.TrangThai,
                 DuongDanAnh: form.DuongDanAnh,
                 DanhSachAnh: form.DuongDanAnh
                     .split(/\r?\n/)
@@ -601,9 +593,7 @@ export default function ProductManager({
                 GiaNhap: "",
                 GiaBan: "",
                 GiaCu: "",
-                SoLuongTon: "",
                 BaoHanh: "",
-                TrangThai: "ConHang",
                 DuongDanAnh: "",
             });
 
@@ -1132,24 +1122,6 @@ export default function ProductManager({
                             />
                         </div>
 
-                        {/* STOCK */}
-                        <div>
-                            <label className="mb-2 block text-sm font-medium">
-                                Số lượng tồn *
-                            </label>
-
-                            <input
-                                name="SoLuongTon"
-                                type="number"
-                                min="0"
-                                value={form.SoLuongTon}
-                                onChange={handleChange}
-                                required
-                                placeholder="0"
-                                className="w-full rounded-lg border px-4 py-3 outline-none focus:border-blue-500"
-                            />
-                        </div>
-
                         {/* WARRANTY */}
                         <div>
                             <label className="mb-2 block text-sm font-medium">
@@ -1165,36 +1137,6 @@ export default function ProductManager({
                                 placeholder="24"
                                 className="w-full rounded-lg border px-4 py-3 outline-none focus:border-blue-500"
                             />
-                        </div>
-
-                        {/* STATUS */}
-                        <div>
-                            <label className="mb-2 block text-sm font-medium">
-                                Trạng thái
-                            </label>
-
-                            <select
-                                name="TrangThai"
-                                value={form.TrangThai}
-                                onChange={handleChange}
-                                className="w-full rounded-lg border bg-white px-4 py-3 outline-none focus:border-blue-500"
-                            >
-                                <option value="ConHang">
-                                    Còn hàng
-                                </option>
-
-                                <option value="SapHet">
-                                    Sắp hết
-                                </option>
-
-                                <option value="HetHang">
-                                    Hết hàng
-                                </option>
-
-                                <option value="NgungBan">
-                                    Ngừng bán
-                                </option>
-                            </select>
                         </div>
 
                         {/* PRODUCT IMAGES */}
@@ -1434,14 +1376,6 @@ export default function ProductManager({
                                         Giá bán
                                     </th>
 
-                                    <th className="px-6 py-4">
-                                        Tồn kho
-                                    </th>
-
-                                    <th className="px-6 py-4">
-                                        Trạng thái
-                                    </th>
-
                                     <th className="px-6 py-4 text-right">
                                         Thao tác
                                     </th>
@@ -1475,14 +1409,6 @@ export default function ProductManager({
                                                 product.GiaBan
                                             )}
                                             đ
-                                        </td>
-
-                                        <td className="px-6 py-4">
-                                            {product.SoLuongTon}
-                                        </td>
-
-                                        <td className="px-6 py-4">
-                                            {product.TrangThai}
                                         </td>
 
                                         <td className="px-6 py-4">

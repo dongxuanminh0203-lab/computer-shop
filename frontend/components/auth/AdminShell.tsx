@@ -9,7 +9,10 @@ import { getCurrentAccount, logout, type Account } from "@/services/authService"
 const navigation = [
     { href: "/admin", label: "Tổng quan", icon: "overview" },
     { href: "/admin/products", label: "Sản phẩm", icon: "products" },
+    { href: "/admin/inventory", label: "Kho hàng", icon: "inventory" },
     { href: "/admin/orders", label: "Đơn hàng", icon: "orders" },
+    { href: "/admin/customers", label: "Khách hàng", icon: "customers" },
+    { href: "/admin/employees", label: "Nhân viên", icon: "employees" },
 ] as const;
 
 function NavigationLinks({ mobile = false }: { mobile?: boolean }) {
@@ -51,7 +54,11 @@ function NavigationLinks({ mobile = false }: { mobile?: boolean }) {
     );
 }
 
-function NavIcon({ name }: { name: "overview" | "products" | "orders" }) {
+function NavIcon({
+    name,
+}: {
+    name: "overview" | "products" | "inventory" | "orders" | "customers" | "employees";
+}) {
     return (
         <svg
             aria-hidden="true"
@@ -74,6 +81,24 @@ function NavIcon({ name }: { name: "overview" | "products" | "orders" }) {
                 <>
                     <path d="M6 3h12v18H6z" />
                     <path d="M9 7h6M9 11h6M9 15h4" />
+                </>
+            ) : name === "inventory" ? (
+                <>
+                    <path d="M3 9h18v11H3zM5 9l2-5h10l2 5" />
+                    <path d="M8 14h8M12 11v6" />
+                </>
+            ) : name === "customers" ? (
+                <>
+                    <circle cx="9" cy="8" r="3" />
+                    <path d="M3.5 20v-1.5A5.5 5.5 0 0 1 9 13a5.5 5.5 0 0 1 5.5 5.5V20" />
+                    <path d="M16 11a3 3 0 1 0 0-6M17.5 13.5A5.5 5.5 0 0 1 21 18.5V20" />
+                </>
+            ) : name === "employees" ? (
+                <>
+                    <rect height="8" rx="1.5" width="14" x="5" y="8" />
+                    <path d="M9 8V6.5A1.5 1.5 0 0 1 10.5 5h3A1.5 1.5 0 0 1 15 6.5V8M5 12.5h14" />
+                    <circle cx="12" cy="12.5" r="1.5" />
+                    <path d="M7 16v2m10-2v2" />
                 </>
             ) : (
                 <>
@@ -162,9 +187,15 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
     const pageTitle = pathname === "/admin/products"
         ? "Sản phẩm"
-        : pathname.startsWith("/admin/orders")
-            ? "Đơn hàng"
-            : "Tổng quan";
+        : pathname.startsWith("/admin/inventory")
+            ? "Kho hàng"
+            : pathname.startsWith("/admin/orders")
+                ? "Đơn hàng"
+                : pathname.startsWith("/admin/customers")
+                    ? "Khách hàng"
+                    : pathname.startsWith("/admin/employees")
+                        ? "Nhân viên"
+                        : "Tổng quan";
 
     return (
         <div className="min-h-screen bg-[#f6f8fb] text-slate-900">
