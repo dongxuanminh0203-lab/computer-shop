@@ -11,6 +11,8 @@ const authRoutes = require("./routes/authRoutes");
 const cartRoutes = require("./routes/cartRoutes");
 const customerAccountRoutes = require("./routes/customerAccountRoutes");
 const orderRoutes = require("./routes/orderRoutes");
+const purchaseRoutes = require("./routes/purchaseRoutes");
+const footerRoutes = require("./routes/footerRoutes");
 
 const app = express();
 
@@ -38,6 +40,8 @@ app.use("/api/products", productRoutes);
 app.use("/api/categories", danhMucRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/purchases", purchaseRoutes);
+app.use("/api/footer", footerRoutes);
 // =========================
 // ROUTES
 // =========================

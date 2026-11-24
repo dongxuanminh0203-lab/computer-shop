@@ -258,11 +258,6 @@ export default function AuthForm({ mode, role }: AuthFormProps) {
                                 <Link href="/register" className="font-medium text-blue-600 hover:underline">
                                     Đăng ký ngay
                                 </Link>
-                                <div className="mt-3">
-                                    <Link href="/employee/login" className="font-medium text-gray-700 hover:text-blue-600">
-                                        Đăng nhập quản lý
-                                    </Link>
-                                </div>
                             </>
                         )}
                     </div>

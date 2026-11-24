@@ -10,6 +10,8 @@ const navigation = [
     { href: "/admin", label: "Tổng quan", icon: "overview" },
     { href: "/admin/products", label: "Sản phẩm", icon: "products" },
     { href: "/admin/inventory", label: "Kho hàng", icon: "inventory" },
+    { href: "/admin/purchases", label: "Phiếu nhập", icon: "purchases" },
+    { href: "/admin/footer", label: "Nội dung cuối trang", icon: "footer" },
     { href: "/admin/orders", label: "Đơn hàng", icon: "orders" },
     { href: "/admin/customers", label: "Khách hàng", icon: "customers" },
     { href: "/admin/employees", label: "Nhân viên", icon: "employees" },
@@ -57,7 +59,7 @@ function NavigationLinks({ mobile = false }: { mobile?: boolean }) {
 function NavIcon({
     name,
 }: {
-    name: "overview" | "products" | "inventory" | "orders" | "customers" | "employees";
+    name: "overview" | "products" | "inventory" | "purchases" | "footer" | "orders" | "customers" | "employees";
 }) {
     return (
         <svg
@@ -86,6 +88,18 @@ function NavIcon({
                 <>
                     <path d="M3 9h18v11H3zM5 9l2-5h10l2 5" />
                     <path d="M8 14h8M12 11v6" />
+                </>
+            ) : name === "purchases" ? (
+                <>
+                    <path d="M4 4h16v16H4z" />
+                    <path d="M8 8h8M8 12h8M8 16h4" />
+                    <path d="M7 2v4m10-4v4" />
+                </>
+            ) : name === "footer" ? (
+                <>
+                    <path d="M4 4h16v16H4z" />
+                    <path d="M4 14h16" />
+                    <path d="M8 18h8" />
                 </>
             ) : name === "customers" ? (
                 <>
@@ -189,6 +203,10 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
         ? "Sản phẩm"
         : pathname.startsWith("/admin/inventory")
             ? "Kho hàng"
+            : pathname.startsWith("/admin/purchases")
+                ? "Phiếu nhập"
+            : pathname.startsWith("/admin/footer")
+                ? "Nội dung cuối trang"
             : pathname.startsWith("/admin/orders")
                 ? "Đơn hàng"
                 : pathname.startsWith("/admin/customers")

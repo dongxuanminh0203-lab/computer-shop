@@ -148,6 +148,7 @@ export default function ProductCatalog({
         const maximum = appliedMaxPrice ? Number(appliedMaxPrice) : null;
 
         return products
+            .filter((product) => product.TrangThai !== "NgungBan")
             .filter((product) => selectedBrand === null || product.MaHang === selectedBrand)
             .filter((product) => selectedCategory === null || product.MaDM === selectedCategory)
             .filter((product) => !normalizedSearch || [

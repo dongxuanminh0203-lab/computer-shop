@@ -65,6 +65,39 @@ Số lượng được kiểm tra với tồn kho hiện tại trong MySQL.
 Danh sách, số lượng và điểm trung bình được lọc riêng theo từng sản phẩm. Khách
 hàng đăng nhập có thể gửi và cập nhật đánh giá của mình cho từng sản phẩm.
 
+## Phiếu nhập kho
+
+Trang quản trị lập phiếu nhập trên các bảng `phieunhapkho` và
+`chitietphieunhap` hiện có. Mỗi chi tiết lưu số lượng và đơn giá thực tế của
+lần nhập; việc tạo phiếu và cộng tồn kho được thực hiện trong cùng transaction.
+`SanPham.GiaNhap` được cập nhật bằng đơn giá của lần nhập mới nhất, còn đơn giá
+gốc từng phiếu vẫn được giữ nguyên trong chi tiết phiếu.
+
+API nhân viên:
+
+- `GET /api/purchases/suppliers`: danh sách nhà cung cấp.
+- `POST /api/purchases/suppliers` với `TenNCC`, `SDT` và `DiaChi`: thêm nhà
+  cung cấp.
+- `PUT /api/purchases/suppliers/:id` với `TenNCC`, `SDT` và `DiaChi`: sửa nhà
+  cung cấp.
+- `DELETE /api/purchases/suppliers/:id`: xóa nhà cung cấp chưa được dùng trong
+  phiếu nhập; nhà cung cấp đã có phiếu không thể xóa để giữ lịch sử.
+- `GET /api/purchases`: 100 phiếu nhập gần nhất.
+- `GET /api/purchases/:id`: chi tiết một phiếu nhập.
+- `POST /api/purchases` với `MaNCC`, `GhiChu` và `items` gồm `MaSP`,
+  `SoLuong`, `GiaNhap`: tạo phiếu nhập.
+
+Các API yêu cầu tài khoản nhân viên. Nếu chưa có hồ sơ nhân viên trùng email
+trong bảng `NhanVien`, hồ sơ kho được tạo từ tài khoản đang đăng nhập để lưu
+người lập phiếu.
+
+## Nội dung footer
+
+Footer cửa hàng được lưu trong bảng `CauHinhFooter`, tự khởi tạo cấu hình mặc
+định khi API được gọi lần đầu. `GET /api/footer` cung cấp nội dung công khai;
+`PUT /api/footer` cập nhật nội dung và danh sách liên kết, yêu cầu tài khoản
+nhân viên. Đường dẫn liên kết chấp nhận URL nội bộ, HTTP(S), `mailto:` và `tel:`.
+
 ## Dữ liệu hãng và danh mục mẫu
 
 Nếu database chưa có hãng hoặc danh mục để chọn khi tạo sản phẩm, chạy lệnh sau
