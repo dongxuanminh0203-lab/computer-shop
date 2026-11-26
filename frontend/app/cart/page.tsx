@@ -22,6 +22,7 @@ function formatPrice(price: number): string {
 
 export default function CartPage() {
     const [cart, setCart] = useState<CartItem[]>([]);
+    const [selectedIds, setSelectedIds] = useState<number[]>([]);
     const [statusMessage, setStatusMessage] = useState("");
     const [couponCode, setCouponCode] = useState("");
     const [isLoading, setIsLoading] = useState(true);
@@ -32,7 +33,9 @@ export default function CartPage() {
     const loadCart = useCallback(async () => {
         setIsLoading(true);
         try {
-            setCart(await getCart());
+            const items = await getCart();
+            setCart(items);
+            setSelectedIds(items.map((item) => item.MaSP));
             setStatusMessage("");
             setNeedsLogin(false);
             setLoadFailed(false);
@@ -58,6 +61,11 @@ export default function CartPage() {
             const items = (event as CustomEvent<CartItem[]>).detail;
             if (Array.isArray(items)) {
                 setCart(items);
+                setSelectedIds((current) =>
+                    current.filter((productId) =>
+                        items.some((item) => item.MaSP === productId),
+                    ),
+                );
             }
         };
         window.addEventListener(CART_UPDATED_EVENT, handleCartUpdate);
@@ -72,11 +80,16 @@ export default function CartPage() {
         () => cart.reduce((total, item) => total + item.SoLuong, 0),
         [cart],
     );
-    const subtotal = useMemo(
-        () => cart.reduce((total, item) => total + item.GiaBan * item.SoLuong, 0),
-        [cart],
+    const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+    const selectedCart = useMemo(
+        () => cart.filter((item) => selectedSet.has(item.MaSP)),
+        [cart, selectedSet],
     );
-    const shippingFee = cart.length > 0 ? SHIPPING_FEE : 0;
+    const subtotal = useMemo(
+        () => selectedCart.reduce((total, item) => total + item.GiaBan * item.SoLuong, 0),
+        [selectedCart],
+    );
+    const shippingFee = selectedCart.length > 0 ? SHIPPING_FEE : 0;
     const total = subtotal + shippingFee;
 
     const updateCart = async (
@@ -122,6 +135,25 @@ export default function CartPage() {
             clearCartRequest,
             "Đã xóa tất cả sản phẩm khỏi giỏ hàng.",
         );
+    };
+
+    const toggleSelected = (productId: number) => {
+        setSelectedIds((current) =>
+            current.includes(productId)
+                ? current.filter((id) => id !== productId)
+                : [...current, productId],
+        );
+    };
+
+    const toggleSelectAll = () => {
+        setSelectedIds((current) =>
+            current.length === cart.length ? [] : cart.map((item) => item.MaSP),
+        );
+    };
+
+    const goToCheckout = () => {
+        window.sessionStorage.setItem("checkoutProductIds", JSON.stringify(selectedIds));
+        window.location.assign("/checkout");
     };
 
     return (
@@ -219,8 +251,21 @@ export default function CartPage() {
                 ) : (
                     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
                         <section aria-label="Danh sách sản phẩm trong giỏ hàng" className="min-w-0">
+                            <div className="mb-3 flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+                                <input
+                                    aria-label="Chọn tất cả sản phẩm"
+                                    checked={cart.length > 0 && selectedIds.length === cart.length}
+                                    className="h-5 w-5 accent-blue-700"
+                                    onChange={toggleSelectAll}
+                                    type="checkbox"
+                                />
+                                <span className="font-medium text-slate-800">
+                                    Tất cả ({cart.length})
+                                </span>
+                            </div>
                             <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm md:block">
-                                <div className="grid grid-cols-[88px_minmax(180px,1fr)_130px_150px_140px_90px] bg-slate-100 text-sm font-semibold text-slate-700">
+                                <div className="grid grid-cols-[52px_88px_minmax(180px,1fr)_130px_150px_140px_90px] bg-slate-100 text-sm font-semibold text-slate-700">
+                                    <div className="px-3 py-4"></div>
                                     <div className="px-3 py-4">Ảnh</div>
                                     <div className="px-3 py-4">Sản phẩm</div>
                                     <div className="px-3 py-4">Đơn giá</div>
@@ -230,9 +275,18 @@ export default function CartPage() {
                                 </div>
                                 {cart.map((item) => (
                                     <div
-                                        className="grid grid-cols-[88px_minmax(180px,1fr)_130px_150px_140px_90px] items-center border-t border-slate-200 text-sm"
+                                        className="grid grid-cols-[52px_88px_minmax(180px,1fr)_130px_150px_140px_90px] items-center border-t border-slate-200 text-sm"
                                         key={item.MaSP}
                                     >
+                                        <div className="px-3 py-3">
+                                            <input
+                                                aria-label={`Chọn ${item.TenSP}`}
+                                                checked={selectedSet.has(item.MaSP)}
+                                                className="h-5 w-5 accent-blue-700"
+                                                onChange={() => toggleSelected(item.MaSP)}
+                                                type="checkbox"
+                                            />
+                                        </div>
                                         <div className="px-3 py-3">
                                             {item.AnhChinh ? (
                                                 <Image
@@ -268,6 +322,13 @@ export default function CartPage() {
                                 {cart.map((item) => (
                                     <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm" key={item.MaSP}>
                                         <div className="flex gap-4">
+                                            <input
+                                                aria-label={`Chọn ${item.TenSP}`}
+                                                checked={selectedSet.has(item.MaSP)}
+                                                className="mt-1 h-5 w-5 shrink-0 accent-blue-700"
+                                                onChange={() => toggleSelected(item.MaSP)}
+                                                type="checkbox"
+                                            />
                                             {item.AnhChinh ? (
                                                 <Image
                                                     alt={item.TenSP}
@@ -374,9 +435,9 @@ export default function CartPage() {
 
                             <button
                                 className="mt-5 w-full rounded-lg bg-green-700 px-4 py-3 font-semibold text-white transition hover:bg-green-800"
-                                disabled={cart.length === 0}
+                                disabled={selectedCart.length === 0}
                                 type="button"
-                                onClick={() => window.location.assign("/checkout")}
+                                onClick={goToCheckout}
                             >
                                 Tiến hành thanh toán →
                             </button>

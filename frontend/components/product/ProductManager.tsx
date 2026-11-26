@@ -1184,6 +1184,21 @@ export default function ProductManager({
                                                         src={image}
                                                         unoptimized
                                                     />
+                                                    <button
+                                                        aria-label={`Bỏ ảnh ${index + 1}`}
+                                                        className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-white text-lg font-bold leading-none text-red-600 shadow hover:bg-red-50"
+                                                        onClick={() => setForm((current) => ({
+                                                            ...current,
+                                                            DuongDanAnh: current.DuongDanAnh
+                                                                .split(/\r?\n/)
+                                                                .map((item) => item.trim())
+                                                                .filter((item) => item && item !== image)
+                                                                .join("\n"),
+                                                        }))}
+                                                        type="button"
+                                                    >
+                                                        ×
+                                                    </button>
                                                 </div>
                                                 <p className="truncate border-t px-2 py-1.5 text-xs text-slate-500">
                                                     {index === 0 ? "Ảnh chính" : `Ảnh ${index + 1}`}

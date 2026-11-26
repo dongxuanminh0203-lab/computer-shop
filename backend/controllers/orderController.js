@@ -1,5 +1,6 @@
 const orderModel = require("../models/orderModel");
 const payos = require("../utils/payos");
+const ghn = require("../utils/ghn");
 
 const phonePattern = /^\+?\d{10,15}$/;
 
@@ -10,6 +11,18 @@ const checkout = async (req, res) => {
     const email = typeof body.email === "string" ? body.email.trim() : "";
     const address = typeof body.address === "string" ? body.address.trim() : "";
     const note = typeof body.note === "string" ? body.note.trim() : "";
+    const productIds = Array.isArray(body.productIds)
+        ? [...new Set(body.productIds
+            .map((id) => Number(id))
+            .filter((id) => Number.isSafeInteger(id) && id > 0))]
+        : null;
+
+    if (!productIds || productIds.length < 1) {
+        return res.status(400).json({
+            success: false,
+            message: "Vui lòng chọn ít nhất một sản phẩm để thanh toán.",
+        });
+    }
 
     if (!fullName || fullName.length > 150 ||
         !phonePattern.test(phone) ||
@@ -30,6 +43,7 @@ const checkout = async (req, res) => {
             note,
             shippingMethod: body.shippingMethod,
             paymentMethod: body.paymentMethod,
+            productIds,
         };
         if (checkoutData.paymentMethod === "ChuyenKhoan") {
             const pending = await orderModel.createPayosPending(req.account, checkoutData);
@@ -279,6 +293,113 @@ const getPayosPendingStatus = async (req, res) => {
     }
 };
 
+const getGhnProvinces = async (req, res) => {
+    try {
+        res.json({ success: true, data: await ghn.getProvinces() });
+    } catch (error) {
+        res.status(error.code === "GHN_NOT_CONFIGURED" ? 400 : 502).json({
+            success: false,
+            message: error.message,
+            details: error.details,
+        });
+    }
+};
+
+const getGhnDistricts = async (req, res) => {
+    try {
+        res.json({ success: true, data: await ghn.getDistricts(req.params.provinceId) });
+    } catch (error) {
+        res.status(502).json({ success: false, message: error.message, details: error.details });
+    }
+};
+
+const getGhnWards = async (req, res) => {
+    try {
+        res.json({ success: true, data: await ghn.getWards(req.params.districtId) });
+    } catch (error) {
+        res.status(502).json({ success: false, message: error.message, details: error.details });
+    }
+};
+
+const createGhnOrder = async (req, res) => {
+    const orderId = Number(req.params.orderId);
+    const body = req.body || {};
+    if (!Number.isSafeInteger(orderId) || orderId < 1) {
+        return res.status(400).json({ success: false, message: "Mã đơn hàng không hợp lệ." });
+    }
+    if (!body.toDistrictId || !body.toWardCode) {
+        return res.status(400).json({ success: false, message: "Vui lòng nhập mã quận/huyện và phường/xã người nhận." });
+    }
+    try {
+        const order = await orderModel.getOrderById(orderId);
+        if (!order) return res.status(404).json({ success: false, message: "Không tìm thấy đơn hàng." });
+        if (order.GhnShipment) {
+            return res.status(409).json({ success: false, message: "Đơn hàng đã có vận đơn GHN.", data: order.GhnShipment });
+        }
+
+        const weight = Number(body.weight || 1000);
+        if (!Number.isFinite(weight) || weight < 1) {
+            return res.status(400).json({ success: false, message: "Khối lượng vận chuyển không hợp lệ." });
+        }
+        const ghnData = await ghn.createOrder({
+            payment_type_id: order.PhuongThucThanhToan === "COD" ? 2 : 1,
+            required_note: body.requiredNote || "CHOXEMHANGKHONGTHU",
+            to_name: order.HoTenNguoiNhan,
+            to_phone: order.SDTNguoiNhan,
+            to_address: order.DiaChiGiaoHang,
+            to_ward_code: body.toWardCode,
+            to_district_id: Number(body.toDistrictId),
+            from_district_id: Number(process.env.GHN_FROM_DISTRICT_ID),
+            from_ward_code: process.env.GHN_FROM_WARD_CODE,
+            cod_amount: order.PhuongThucThanhToan === "COD" ? order.TongTien : 0,
+            weight,
+            service_type_id: 2,
+            client_order_code: `DH${orderId}`,
+            content: `Đơn hàng #DH${String(orderId).padStart(3, "0")}`,
+            insurance_value: Number(body.insuranceValue || 0),
+            items: (order.Items || []).map((item) => ({
+                name: item.TenSanPham,
+                code: `SP${item.MaSP}`,
+                quantity: item.SoLuong,
+                price: item.DonGia,
+                weight: 500,
+            })),
+        });
+
+        await orderModel.saveGhnShipment(orderId, ghnData.order_code, "ready_to_pick", ghnData);
+        await orderModel.updateOrderStatus(orderId, "DangGiao", order.TrangThaiThanhToan);
+        res.status(201).json({
+            success: true,
+            message: "Đã tạo vận đơn GHN.",
+            data: { orderCode: ghnData.order_code, shipment: ghnData },
+        });
+    } catch (error) {
+        res.status(error.code === "GHN_API_ERROR" ? 502 : 400).json({
+            success: false,
+            message: error.message,
+            details: error.details,
+        });
+    }
+};
+
+const ghnWebhook = async (req, res) => {
+    const body = req.body || {};
+    const orderCode = body.OrderCode || body.order_code || body.order_code_string;
+    const ghnStatus = body.Status || body.status || body.StatusName || body.status_name;
+    if (!orderCode) return res.status(200).json({ success: true, received: true, matched: false });
+    try {
+        const result = await orderModel.updateGhnWebhookStatus({
+            orderCode: String(orderCode),
+            ghnStatus,
+            payload: body,
+        });
+        res.status(200).json({ success: true, received: true, matched: result.matched });
+    } catch (error) {
+        console.error("Lỗi webhook GHN:", error);
+        res.status(200).json({ success: true, received: true, matched: false });
+    }
+};
+
 module.exports = {
     checkout,
     getCustomerOrders,
@@ -293,4 +414,9 @@ module.exports = {
     cancelCustomerOrder,
     deleteCustomerOrder,
     deleteAdminOrder,
+    getGhnProvinces,
+    getGhnDistricts,
+    getGhnWards,
+    createGhnOrder,
+    ghnWebhook,
 };

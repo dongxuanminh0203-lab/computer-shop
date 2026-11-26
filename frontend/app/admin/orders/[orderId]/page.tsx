@@ -5,7 +5,19 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { deleteAdminOrder, getAdminOrder, updateAdminOrderStatus, type Order } from "@/services/orderService";
+import {
+    createGhnShippingOrder,
+    deleteAdminOrder,
+    getAdminOrder,
+    getGhnDistricts,
+    getGhnProvinces,
+    getGhnWards,
+    updateAdminOrderStatus,
+    type GhnDistrict,
+    type GhnProvince,
+    type GhnWard,
+    type Order,
+} from "@/services/orderService";
 
 const formatPrice = (value: number) => `${new Intl.NumberFormat("vi-VN").format(value)}đ`;
 
@@ -20,6 +32,14 @@ export default function AdminOrderDetailPage({ params }: { params: Promise<{ ord
     const [deleting, setDeleting] = useState(false);
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
+    const [ghnCreating, setGhnCreating] = useState(false);
+    const [provinces, setProvinces] = useState<GhnProvince[]>([]);
+    const [districts, setDistricts] = useState<GhnDistrict[]>([]);
+    const [wards, setWards] = useState<GhnWard[]>([]);
+    const [provinceId, setProvinceId] = useState(2002);
+    const [districtId, setDistrictId] = useState(0);
+    const [wardCode, setWardCode] = useState("");
+    const [ghnWeight, setGhnWeight] = useState(1000);
 
     useEffect(() => {
         params.then(({ orderId: value }) => {
@@ -35,6 +55,72 @@ export default function AdminOrderDetailPage({ params }: { params: Promise<{ ord
                 .finally(() => setLoading(false));
         });
     }, [params]);
+
+    useEffect(() => {
+        getGhnProvinces()
+            .then(setProvinces)
+            .catch((requestError: unknown) => setError(requestError instanceof Error ? requestError.message : "Không thể tải dữ liệu GHN."));
+    }, []);
+
+    useEffect(() => {
+        if (!orderId || !order?.GhnShipment) return;
+        const timer = window.setInterval(() => {
+            getAdminOrder(orderId)
+                .then((item) => {
+                    setOrder(item);
+                    setStatus(item.TrangThai);
+                    setPaymentStatus(item.TrangThaiThanhToan);
+                })
+                .catch(() => undefined);
+        }, 5000);
+        return () => window.clearInterval(timer);
+    }, [orderId, order?.GhnShipment?.OrderCode]);
+
+    useEffect(() => {
+        if (!provinceId) {
+            setDistricts([]);
+            setWards([]);
+            return;
+        }
+        getGhnDistricts(provinceId)
+            .then(setDistricts)
+            .catch((requestError: unknown) => setError(requestError instanceof Error ? requestError.message : "Không thể tải quận/huyện GHN."));
+    }, [provinceId]);
+
+    useEffect(() => {
+        setWardCode("");
+        setWards([]);
+        if (!districtId) return;
+        getGhnWards(districtId)
+            .then(setWards)
+            .catch((requestError: unknown) => setError(requestError instanceof Error ? requestError.message : "Không thể tải phường/xã GHN."));
+    }, [districtId]);
+
+    const createGhnOrder = async () => {
+        if (!districtId || !wardCode) {
+            setError("Vui lòng chọn quận/huyện và phường/xã người nhận.");
+            return;
+        }
+        setGhnCreating(true);
+        setError("");
+        setMessage("");
+        try {
+            const result = await createGhnShippingOrder(orderId, {
+                toDistrictId: districtId,
+                toWardCode: wardCode,
+                weight: ghnWeight,
+                insuranceValue: 0,
+                requiredNote: "CHOXEMHANGKHONGTHU",
+            });
+            setOrder(await getAdminOrder(orderId));
+            setStatus("DangGiao");
+            setMessage(`Đã tạo vận đơn GHN: ${result.orderCode}`);
+        } catch (requestError) {
+            setError(requestError instanceof Error ? requestError.message : "Không thể tạo vận đơn GHN.");
+        } finally {
+            setGhnCreating(false);
+        }
+    };
 
     const saveStatus = async () => {
         setSaving(true);
@@ -98,6 +184,41 @@ export default function AdminOrderDetailPage({ params }: { params: Promise<{ ord
                         </label>
                     </div>
                     <button type="button" disabled={saving} onClick={() => void saveStatus()} className="mt-4 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Lưu trạng thái</button>
+                    <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                        <h4 className="font-bold text-slate-900">Giao Hàng Nhanh</h4>
+                        {order.GhnShipment ? (
+                            <dl className="mt-3 space-y-2 text-sm">
+                                <div><dt className="text-slate-500">Mã vận đơn</dt><dd className="font-bold text-blue-700">{order.GhnShipment.OrderCode}</dd></div>
+                                <div><dt className="text-slate-500">Trạng thái GHN</dt><dd className="mt-1 font-medium">{order.GhnShipment.TrangThaiGHN || "Chưa cập nhật"}</dd></div>
+                            </dl>
+                        ) : (
+                            <div className="mt-3 grid gap-3">
+                                <label className="text-xs font-semibold text-slate-600">Tỉnh/Thành
+                                    <select value={provinceId} onChange={(event) => { setProvinceId(Number(event.target.value)); setDistrictId(0); }} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                                        {provinces.map((province) => <option key={province.ProvinceID} value={province.ProvinceID}>{province.ProvinceName}</option>)}
+                                    </select>
+                                </label>
+                                <label className="text-xs font-semibold text-slate-600">Quận/Huyện
+                                    <select value={districtId} onChange={(event) => setDistrictId(Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                                        <option value={0}>Chọn quận/huyện</option>
+                                        {districts.map((district) => <option key={district.DistrictID} value={district.DistrictID}>{district.DistrictName}</option>)}
+                                    </select>
+                                </label>
+                                <label className="text-xs font-semibold text-slate-600">Phường/Xã
+                                    <select value={wardCode} onChange={(event) => setWardCode(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                                        <option value="">Chọn phường/xã</option>
+                                        {wards.map((ward) => <option key={ward.WardCode} value={ward.WardCode}>{ward.WardName}</option>)}
+                                    </select>
+                                </label>
+                                <label className="text-xs font-semibold text-slate-600">Khối lượng (gram)
+                                    <input type="number" min={1} value={ghnWeight} onChange={(event) => setGhnWeight(Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+                                </label>
+                                <button type="button" disabled={ghnCreating} onClick={() => void createGhnOrder()} className="rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+                                    {ghnCreating ? "Đang tạo vận đơn..." : "Tạo vận đơn GHN"}
+                                </button>
+                            </div>
+                        )}
+                    </div>
                     {order.TrangThai === "DaHuy" && (
                         <button
                             type="button"

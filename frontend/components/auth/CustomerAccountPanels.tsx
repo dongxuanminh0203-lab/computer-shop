@@ -186,7 +186,7 @@ export function OrdersPanel({
                                     >
                                         Xem chi tiết
                                     </button>
-                                    {order.TrangThai === "ChoXuLy" && (
+                                    {["ChoXuLy", "DaDuyet"].includes(order.TrangThai) && (
                                         <button
                                             type="button"
                                             disabled={cancelling}
@@ -292,7 +292,7 @@ export function OrdersPanel({
                                 <div className="flex justify-between"><dt className="text-slate-600">Phí vận chuyển</dt><dd className="font-semibold">{new Intl.NumberFormat("vi-VN").format(selectedOrder.PhiVanChuyen)}đ</dd></div>
                                 <div className="flex justify-between border-t border-slate-100 pt-2 text-base"><dt className="font-bold">Tổng cộng</dt><dd className="font-bold text-red-700">{new Intl.NumberFormat("vi-VN").format(selectedOrder.TongTien)}đ</dd></div>
                             </dl>
-                            {selectedOrder.TrangThai === "ChoXuLy" && (
+                            {["ChoXuLy", "DaDuyet"].includes(selectedOrder.TrangThai) && (
                                 <button
                                     type="button"
                                     disabled={cancelling}

@@ -38,7 +38,22 @@ export default function CheckoutPage() {
         Promise.all([getCurrentAccount(), getCart(), getCustomerAddresses()])
             .then(([current, items, addresses]) => {
                 setAccount(current || null);
-                setCart(items);
+                let productIds: number[] | null = null;
+                try {
+                    const stored = window.sessionStorage.getItem("checkoutProductIds");
+                    const parsed = stored ? JSON.parse(stored) : null;
+                    if (Array.isArray(parsed)) {
+                        productIds = parsed
+                            .map((id) => Number(id))
+                            .filter((id) => Number.isSafeInteger(id) && id > 0);
+                    }
+                } catch {
+                    productIds = null;
+                }
+                const selectedCart = productIds
+                    ? items.filter((item) => productIds?.includes(item.MaSP))
+                    : items;
+                setCart(selectedCart);
                 setAddress(addresses.find((item) => item.MacDinh) || addresses[0] || null);
             })
             .catch((requestError: unknown) => {
@@ -109,6 +124,7 @@ export default function CheckoutPage() {
                 note: String(values.get("note") || ""),
                 shippingMethod,
                 paymentMethod,
+                productIds: cart.map((item) => item.MaSP),
             });
             if (result.paymentLink) {
                 setPaymentLink(result.paymentLink);

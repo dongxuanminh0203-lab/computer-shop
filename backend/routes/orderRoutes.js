@@ -14,6 +14,11 @@ router.get("/customer", requireCustomer, orderController.getCustomerOrders);
 router.get("/customer/:orderId", requireCustomer, orderController.getCustomerOrder);
 router.patch("/customer/:orderId/cancel", requireCustomer, orderController.cancelCustomerOrder);
 router.delete("/customer/:orderId", requireCustomer, orderController.deleteCustomerOrder);
+router.post("/shipping/ghn/webhook", orderController.ghnWebhook);
+router.get("/shipping/ghn/provinces", requireStaff, orderController.getGhnProvinces);
+router.get("/shipping/ghn/districts/:provinceId", requireStaff, orderController.getGhnDistricts);
+router.get("/shipping/ghn/wards/:districtId", requireStaff, orderController.getGhnWards);
+router.post("/shipping/ghn/create/:orderId", requireStaff, orderController.createGhnOrder);
 
 router.get("/admin", requireStaff, orderController.getAllOrders);
 router.get("/admin/:orderId", requireStaff, orderController.getOrderDetail);

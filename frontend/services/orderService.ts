@@ -27,6 +27,26 @@ export interface Order {
     SDTKhachHang?: string;
     EmailKhachHang?: string;
     Items?: OrderItem[];
+    GhnShipment?: {
+        OrderCode: string;
+        TrangThaiGHN: string | null;
+        DuLieuJSON: unknown;
+    } | null;
+}
+
+export interface GhnProvince {
+    ProvinceID: number;
+    ProvinceName: string;
+}
+
+export interface GhnDistrict {
+    DistrictID: number;
+    DistrictName: string;
+}
+
+export interface GhnWard {
+    WardCode: string;
+    WardName: string;
 }
 
 export interface CheckoutData {
@@ -37,6 +57,7 @@ export interface CheckoutData {
     note: string;
     shippingMethod: "TieuChuan" | "HoaToc";
     paymentMethod: "COD" | "ChuyenKhoan";
+    productIds: number[];
 }
 
 export interface PayosPaymentLink {
@@ -179,4 +200,31 @@ export async function updateAdminOrderStatus(
         method: "PATCH",
         body: JSON.stringify({ status, paymentStatus }),
     });
+}
+
+export async function getGhnProvinces(): Promise<GhnProvince[]> {
+    const result = await request<GhnProvince[]>("/shipping/ghn/provinces");
+    return result.data || [];
+}
+
+export async function getGhnDistricts(provinceId: number): Promise<GhnDistrict[]> {
+    const result = await request<GhnDistrict[]>(`/shipping/ghn/districts/${provinceId}`);
+    return result.data || [];
+}
+
+export async function getGhnWards(districtId: number): Promise<GhnWard[]> {
+    const result = await request<GhnWard[]>(`/shipping/ghn/wards/${districtId}`);
+    return result.data || [];
+}
+
+export async function createGhnShippingOrder(
+    orderId: number,
+    payload: { toDistrictId: number; toWardCode: string; weight: number; insuranceValue: number; requiredNote: string },
+): Promise<{ orderCode: string }> {
+    const result = await request<{ orderCode: string }>(`/shipping/ghn/create/${orderId}`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+    });
+    if (!result.data) throw new Error("GHN không trả về mã vận đơn.");
+    return result.data;
 }

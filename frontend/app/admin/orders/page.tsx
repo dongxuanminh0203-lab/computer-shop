@@ -60,6 +60,7 @@ export default function AdminOrdersPage() {
     const counts = useMemo(() => ({
         all: orders.length,
         ChoXuLy: orders.filter((order) => order.TrangThai === "ChoXuLy").length,
+        DaDuyet: orders.filter((order) => order.TrangThai === "DaDuyet").length,
         DangGiao: orders.filter((order) => order.TrangThai === "DangGiao").length,
         HoanThanh: orders.filter((order) => order.TrangThai === "HoanThanh").length,
         DaHuy: orders.filter((order) => order.TrangThai === "DaHuy").length,
@@ -78,6 +79,7 @@ export default function AdminOrdersPage() {
                 {[
                     ["", `Tất cả (${counts.all})`],
                     ["ChoXuLy", `Chờ xử lý (${counts.ChoXuLy})`],
+                    ["DaDuyet", `Đã duyệt (${counts.DaDuyet})`],
                     ["DangGiao", `Đang giao (${counts.DangGiao})`],
                     ["HoanThanh", `Hoàn thành (${counts.HoanThanh})`],
                     ["DaHuy", `Đã hủy (${counts.DaHuy})`],

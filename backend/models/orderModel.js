@@ -1,5 +1,140 @@
 const db = require("../config/database");
 
+const ensureGhnShipmentTable = async () => {
+    await db.query(`
+        CREATE TABLE IF NOT EXISTS ghn_shipment (
+            MaVanDon BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            MaDH BIGINT UNSIGNED NOT NULL,
+            OrderCode VARCHAR(100) NOT NULL,
+            TrangThaiGHN VARCHAR(50) NULL,
+            DuLieuJSON JSON NULL,
+            NgayTao DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            NgayCapNhat DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (MaVanDon),
+            UNIQUE KEY uniq_ghn_order_code (OrderCode),
+            KEY idx_ghn_order (MaDH)
+        )
+    `);
+};
+
+const saveGhnShipment = async (orderId, orderCode, status, data) => {
+    await ensureGhnShipmentTable();
+    await db.query(`
+        INSERT INTO ghn_shipment (MaDH, OrderCode, TrangThaiGHN, DuLieuJSON)
+        VALUES (?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+            TrangThaiGHN = VALUES(TrangThaiGHN),
+            DuLieuJSON = VALUES(DuLieuJSON)
+    `, [orderId, orderCode, status || null, JSON.stringify(data || {})]);
+};
+
+const getGhnShipmentByOrder = async (orderId) => {
+    await ensureGhnShipmentTable();
+    const [rows] = await db.query(`
+        SELECT OrderCode, TrangThaiGHN, DuLieuJSON
+        FROM ghn_shipment
+        WHERE MaDH = ?
+        ORDER BY MaVanDon DESC
+        LIMIT 1
+    `, [orderId]);
+    if (!rows[0]) return null;
+    return {
+        OrderCode: rows[0].OrderCode,
+        TrangThaiGHN: rows[0].TrangThaiGHN,
+        DuLieuJSON: rows[0].DuLieuJSON,
+    };
+};
+
+const getGhnShipmentByCode = async (orderCode) => {
+    await ensureGhnShipmentTable();
+    const [rows] = await db.query(
+        "SELECT MaDH, TrangThaiGHN FROM ghn_shipment WHERE OrderCode = ? LIMIT 1",
+        [orderCode],
+    );
+    return rows[0] ? { orderId: Number(rows[0].MaDH), status: rows[0].TrangThaiGHN } : null;
+};
+
+const updateGhnWebhookStatus = async ({ orderCode, ghnStatus, payload }) => {
+    const shipment = await getGhnShipmentByCode(orderCode);
+    if (!shipment) return { matched: false };
+
+    const normalizedStatus = String(ghnStatus || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[\s-]+/g, "_");
+    const statusMap = {
+        ready_to_pick: "DaDuyet",
+        picking: "DangGiao",
+        stored: "DangGiao",
+        transporting: "DangGiao",
+        sorting: "DangGiao",
+        delivering: "DangGiao",
+        delivered: "HoanThanh",
+        delivery_fail: "DangGiao",
+        waiting_to_return: "DangGiao",
+        return: "DaHuy",
+        returned: "DaHuy",
+        cancel: "DaHuy",
+        cancelled: "DaHuy",
+        canceled: "DaHuy",
+        exception: "DangGiao",
+    };
+    const localStatus = statusMap[normalizedStatus];
+    await saveGhnShipment(shipment.orderId, orderCode, normalizedStatus, payload);
+    if (!localStatus) {
+        return { matched: true, orderId: shipment.orderId, status: null };
+    }
+
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+        const [orders] = await connection.query(
+            "SELECT TrangThai FROM donhang WHERE MaDH = ? FOR UPDATE",
+            [shipment.orderId],
+        );
+        if (!orders[0]) {
+            await connection.commit();
+            return { matched: false };
+        }
+
+        const isCancellation = ["cancel", "cancelled", "canceled", "return", "returned"].includes(normalizedStatus);
+        if (isCancellation && orders[0].TrangThai !== "DaHuy") {
+            const [items] = await connection.query(
+                "SELECT MaSP, SoLuong FROM chitietdonhang WHERE MaDH = ?",
+                [shipment.orderId],
+            );
+            for (const item of items) {
+                await connection.query(
+                    "UPDATE sanpham SET SoLuongTon = SoLuongTon + ? WHERE MaSP = ?",
+                    [item.SoLuong, item.MaSP],
+                );
+            }
+            await connection.query(
+                "UPDATE thanhtoan SET TrangThai = CASE WHEN TrangThai = 'DaThanhToan' THEN 'HoanTien' ELSE TrangThai END WHERE MaDH = ?",
+                [shipment.orderId],
+            );
+        }
+
+        if (orders[0].TrangThai !== localStatus) {
+            await connection.query(
+                "UPDATE donhang SET TrangThai = ? WHERE MaDH = ?",
+                [localStatus, shipment.orderId],
+            );
+            await connection.query(`
+                INSERT INTO lichsudonhang (MaDH, MaNV, TrangThai, GhiChu)
+                VALUES (?, NULL, ?, ?)
+            `, [shipment.orderId, localStatus, `GHN cập nhật trạng thái: ${normalizedStatus}`]);
+        }
+        await connection.commit();
+    } catch (error) {
+        await connection.rollback();
+        throw error;
+    } finally {
+        connection.release();
+    }
+    return { matched: true, orderId: shipment.orderId, status: localStatus || null };
+};
+
 const mapOrder = (order) => ({
     ...order,
     MaDH: Number(order.MaDH),
@@ -26,20 +161,23 @@ const getCustomerId = async (connection, account) => {
     return Number(rows[0].MaKH);
 };
 
-const getItemsByCart = async (connection, customerId) => {
+const getItemsByCart = async (connection, customerId, productIds = null) => {
     const [cartRows] = await connection.query(
         "SELECT MaGH FROM giohang WHERE MaKH = ? LIMIT 1",
         [customerId],
     );
     if (!cartRows[0]) return [];
 
+    const selectedFilter = Array.isArray(productIds) && productIds.length
+        ? ` AND cgh.MaSP IN (${productIds.map(() => "?").join(",")})`
+        : "";
     const [items] = await connection.query(`
         SELECT cgh.MaSP, cgh.SoLuong, sp.TenSP, sp.GiaBan, sp.SoLuongTon, sp.TrangThai
         FROM chitietgiohang cgh
         INNER JOIN sanpham sp ON sp.MaSP = cgh.MaSP
-        WHERE cgh.MaGH = ?
+        WHERE cgh.MaGH = ?${selectedFilter}
         FOR UPDATE
-    `, [cartRows[0].MaGH]);
+    `, [cartRows[0].MaGH, ...(Array.isArray(productIds) ? productIds : [])]);
     return items;
 };
 
@@ -69,7 +207,7 @@ const createPayosPending = async (account, checkout) => {
     try {
         await connection.beginTransaction();
         const customerId = await getCustomerId(connection, account);
-        const items = await getItemsByCart(connection, customerId);
+        const items = await getItemsByCart(connection, customerId, checkout.productIds);
         if (!items.length) throw Object.assign(new Error("Giỏ hàng của bạn đang trống."), { code: "ORDER_CART_EMPTY" });
 
         let subtotal = 0;
@@ -144,7 +282,7 @@ const createOrder = async (account, checkout) => {
     try {
         await connection.beginTransaction();
         const customerId = await getCustomerId(connection, account);
-        const items = await getItemsByCart(connection, customerId);
+        const items = await getItemsByCart(connection, customerId, checkout.productIds);
         if (!items.length) {
             const error = new Error("Giỏ hàng của bạn đang trống.");
             error.code = "ORDER_CART_EMPTY";
@@ -170,7 +308,7 @@ const createOrder = async (account, checkout) => {
                 MaKH, NguoiNhan, SDTNhan, DiaChiGiao,
                 PhuongThucVC, PhiVanChuyen, GiamGia, TongTien,
                 TrangThai, GhiChu
-            ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 'ChoXuLy', ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 'DaDuyet', ?)
         `, [
             customerId,
             checkout.fullName,
@@ -199,10 +337,24 @@ const createOrder = async (account, checkout) => {
             );
         }
 
-        await connection.query(
-            "DELETE cgh FROM chitietgiohang cgh INNER JOIN giohang gh ON gh.MaGH = cgh.MaGH WHERE gh.MaKH = ?",
-            [customerId],
-        );
+        const productIds = Array.isArray(checkout.productIds)
+            ? checkout.productIds
+                .map((id) => Number(id))
+                .filter((id) => Number.isSafeInteger(id) && id > 0)
+            : [];
+        if (productIds.length) {
+            await connection.query(
+                `DELETE cgh FROM chitietgiohang cgh
+                 INNER JOIN giohang gh ON gh.MaGH = cgh.MaGH
+                 WHERE gh.MaKH = ? AND cgh.MaSP IN (${productIds.map(() => "?").join(",")})`,
+                [customerId, ...productIds],
+            );
+        } else {
+            await connection.query(
+                "DELETE cgh FROM chitietgiohang cgh INNER JOIN giohang gh ON gh.MaGH = cgh.MaGH WHERE gh.MaKH = ?",
+                [customerId],
+            );
+        }
         await connection.commit();
 
         return getOrderById(orderId, customerId);
@@ -271,6 +423,7 @@ const getOrderById = async (orderId, customerId = null) => {
 
         return {
             ...order,
+            GhnShipment: await getGhnShipmentByOrder(orderId),
             Items: items.map((item) => ({
                 ...item,
                 MaSP: Number(item.MaSP),
@@ -492,8 +645,8 @@ const cancelCustomerOrder = async (account, orderId) => {
             error.code = "ORDER_NOT_FOUND";
             throw error;
         }
-        if (orders[0].TrangThai !== "ChoXuLy") {
-            const error = new Error("Chỉ có thể hủy đơn hàng đang chờ xử lý.");
+        if (!["ChoXuLy", "DaDuyet"].includes(orders[0].TrangThai)) {
+            const error = new Error("Chỉ có thể hủy đơn hàng đang chờ xử lý hoặc đã được duyệt.");
             error.code = "ORDER_CANCEL_NOT_ALLOWED";
             throw error;
         }
@@ -601,4 +754,8 @@ module.exports = {
     getPayosPendingStatus,
     cancelCustomerOrder,
     deleteOrder,
+    saveGhnShipment,
+    getGhnShipmentByOrder,
+    getGhnShipmentByCode,
+    updateGhnWebhookStatus,
 };
