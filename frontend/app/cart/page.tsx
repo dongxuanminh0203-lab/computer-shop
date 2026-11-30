@@ -305,6 +305,7 @@ export default function CartPage() {
                                         </div>
                                         <Link className="px-3 py-3 font-medium text-slate-800 hover:text-blue-700" href={`/products/${item.MaSP}`}>
                                             {item.TenSP}
+                                            {item.TenMau && <span className="mt-1 block text-xs text-slate-500">Màu: {item.TenMau}</span>}
                                         </Link>
                                         <div className="px-3 py-3 text-slate-700">{formatPrice(item.GiaBan)}</div>
                                         <QuantityControl item={item} isUpdating={isUpdating} onChange={changeQuantity} />
@@ -347,6 +348,7 @@ export default function CartPage() {
                                                 <Link className="font-semibold text-slate-800 hover:text-blue-700" href={`/products/${item.MaSP}`}>
                                                     {item.TenSP}
                                                 </Link>
+                                                {item.TenMau && <p className="mt-1 text-xs text-slate-500">Màu: {item.TenMau}</p>}
                                                 <p className="mt-1 text-sm text-slate-500">{formatPrice(item.GiaBan)}</p>
                                                 <p className="mt-1 font-semibold text-slate-900">
                                                     Thành tiền: {formatPrice(item.GiaBan * item.SoLuong)}

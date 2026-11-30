@@ -16,13 +16,24 @@ interface AccountManagerProps {
     role: AccountRole;
 }
 
-const emptyForm = {
+interface ManagedAccountForm {
+    fullName: string;
+    email: string;
+    phone: string;
+    dateOfBirth: string;
+    gender: string;
+    password: string;
+    staffLevel: "quan_ly" | "nhan_vien";
+}
+
+const emptyForm: ManagedAccountForm = {
     fullName: "",
     email: "",
     phone: "",
     dateOfBirth: "",
     gender: "",
     password: "",
+    staffLevel: "nhan_vien" as const,
 };
 
 export default function AccountManager({ role }: AccountManagerProps) {
@@ -34,7 +45,7 @@ export default function AccountManager({ role }: AccountManagerProps) {
     const [saving, setSaving] = useState(false);
     const [editingId, setEditingId] = useState<number | null>(null);
     const [showForm, setShowForm] = useState(false);
-    const [form, setForm] = useState(emptyForm);
+    const [form, setForm] = useState<ManagedAccountForm>(emptyForm);
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
 
@@ -72,6 +83,7 @@ export default function AccountManager({ role }: AccountManagerProps) {
             dateOfBirth: account.dateOfBirth,
             gender: account.gender,
             password: "",
+            staffLevel: account.staffLevel || "nhan_vien",
         });
         setMessage("");
         setError("");
@@ -87,6 +99,7 @@ export default function AccountManager({ role }: AccountManagerProps) {
             if (editingId) {
                 await updateManagedAccount(editingId, {
                     role,
+                    staffLevel: isCustomer ? undefined : form.staffLevel,
                     fullName: form.fullName,
                     email: form.email,
                     phone: form.phone,
@@ -95,7 +108,11 @@ export default function AccountManager({ role }: AccountManagerProps) {
                 });
                 setMessage("Đã cập nhật tài khoản.");
             } else {
-                await createManagedAccount({ role, ...form });
+                await createManagedAccount({
+                    role,
+                    ...form,
+                    staffLevel: isCustomer ? undefined : form.staffLevel,
+                });
                 setMessage("Đã tạo tài khoản.");
             }
             setShowForm(false);
@@ -207,6 +224,22 @@ export default function AccountManager({ role }: AccountManagerProps) {
                             <input required type="password" minLength={8} maxLength={128} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
                         </div>
                     )}
+                    {!isCustomer && (
+                        <div>
+                            <label className="text-xs font-semibold text-slate-600">Cấp quyền</label>
+                            <select
+                                value={form.staffLevel}
+                                onChange={(event) => setForm({
+                                    ...form,
+                                    staffLevel: event.target.value as "quan_ly" | "nhan_vien",
+                                })}
+                                className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+                            >
+                                <option value="nhan_vien">Nhân viên</option>
+                                <option value="quan_ly">Quản lý</option>
+                            </select>
+                        </div>
+                    )}
                     <div className="flex gap-3 md:col-span-2">
                         <button disabled={saving} type="submit" className="rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
                             {saving ? "Đang lưu..." : editingId ? "Cập nhật" : "Tạo tài khoản"}
@@ -231,6 +264,7 @@ export default function AccountManager({ role }: AccountManagerProps) {
                                     <th className="px-4 py-3">Tài khoản</th>
                                     <th className="px-4 py-3">Liên hệ</th>
                                     <th className="px-4 py-3">Ngày sinh</th>
+                                    {!isCustomer && <th className="px-4 py-3">Cấp quyền</th>}
                                     <th className="px-4 py-3">Trạng thái</th>
                                     <th className="px-4 py-3">Thao tác</th>
                                 </tr>
@@ -247,6 +281,11 @@ export default function AccountManager({ role }: AccountManagerProps) {
                                             <p className="mt-1 text-xs text-slate-400">{account.phone || "Chưa có số điện thoại"}</p>
                                         </td>
                                         <td className="px-4 py-4 text-slate-600">{account.dateOfBirth || "—"}</td>
+                                        {!isCustomer && (
+                                            <td className="px-4 py-4 text-slate-600">
+                                                {account.staffLevel === "quan_ly" ? "Quản lý" : "Nhân viên"}
+                                            </td>
+                                        )}
                                         <td className="px-4 py-4">
                                             <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${account.status === "vo_hieu_hoa" ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>
                                                 {account.status === "vo_hieu_hoa" ? "Đã khóa" : "Hoạt động"}

@@ -5,6 +5,8 @@ export interface CartItem {
     AnhChinh: string | null;
     SoLuong: number;
     SoLuongTon: number;
+    MaMau?: number | null;
+    TenMau?: string | null;
 }
 
 export class CartApiError extends Error {
@@ -65,6 +67,7 @@ async function requestCart(
         GiaBan: Number(item.GiaBan),
         SoLuong: Number(item.SoLuong),
         SoLuongTon: Number(item.SoLuongTon),
+        MaMau: item.MaMau == null ? null : Number(item.MaMau),
         AnhChinh: resolveImageUrl(item.AnhChinh),
     }));
 }
@@ -82,10 +85,14 @@ async function updateCart(
     return items;
 }
 
-export function addCartItem(MaSP: number, SoLuong: number): Promise<CartItem[]> {
+export function addCartItem(
+    MaSP: number,
+    SoLuong: number,
+    MaMau?: number,
+): Promise<CartItem[]> {
     return updateCart("/items", {
         method: "POST",
-        body: JSON.stringify({ MaSP, SoLuong }),
+        body: JSON.stringify({ MaSP, SoLuong, MaMau }),
     });
 }
 

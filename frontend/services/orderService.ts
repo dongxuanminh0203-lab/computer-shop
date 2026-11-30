@@ -5,6 +5,7 @@ export interface OrderItem {
     SoLuong: number;
     ThanhTien: number;
     AnhChinh: string | null;
+    TenMau?: string | null;
 }
 
 export interface Order {
@@ -30,7 +31,7 @@ export interface Order {
     GhnShipment?: {
         OrderCode: string;
         TrangThaiGHN: string | null;
-        DuLieuJSON: unknown;
+        DuLieuJSON?: unknown;
     } | null;
 }
 

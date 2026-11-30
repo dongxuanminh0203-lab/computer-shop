@@ -26,6 +26,16 @@ const inputClassName =
     "mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-100";
 const cardClassName =
     "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7";
+function ShipmentInfo({ order }: { order: Order }) {
+    if (!order.GhnShipment?.OrderCode) return null;
+
+    return (
+        <div className="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-900">
+            <span className="font-semibold">Mã vận đơn GHN:</span>{" "}
+            <span>{order.GhnShipment.OrderCode}</span>
+        </div>
+    );
+}
 
 function Feedback({ error, message }: { error: string; message: string }) {
     return (
@@ -171,6 +181,7 @@ export function OrdersPanel({
                                 </div>
                                 <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusLabels[order.TrangThai].className}`}>{statusLabels[order.TrangThai].label}</span>
                             </div>
+                            <ShipmentInfo order={order} />
                             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 text-sm">
                                 <div className="text-slate-600">
                                     Thanh toán: <strong className="text-slate-800">{paymentLabels[order.PhuongThucThanhToan]}</strong>
@@ -186,7 +197,7 @@ export function OrdersPanel({
                                     >
                                         Xem chi tiết
                                     </button>
-                                    {["ChoXuLy", "DaDuyet"].includes(order.TrangThai) && (
+                                    {["ChoXuLy", "DaDuyet", "DangGiao"].includes(order.TrangThai) && (
                                         <button
                                             type="button"
                                             disabled={cancelling}
@@ -270,6 +281,7 @@ export function OrdersPanel({
                         </div>
 
                         <section className="px-5 pb-5">
+                            <ShipmentInfo order={selectedOrder} />
                             <h4 className="font-bold text-slate-900">Sản phẩm</h4>
                             <div className="mt-3 space-y-3">
                                 {selectedOrder.Items?.map((item) => (
@@ -281,6 +293,7 @@ export function OrdersPanel({
                                         )}
                                         <div className="min-w-0 flex-1">
                                             <p className="line-clamp-2 text-sm font-medium text-slate-800">{item.TenSanPham}</p>
+                                            {item.TenMau && <p className="mt-1 text-xs text-slate-500">Màu: {item.TenMau}</p>}
                                             <p className="mt-1 text-xs text-slate-500">{new Intl.NumberFormat("vi-VN").format(item.DonGia)}đ × {item.SoLuong}</p>
                                         </div>
                                         <strong className="text-sm text-slate-900">{new Intl.NumberFormat("vi-VN").format(item.ThanhTien)}đ</strong>
@@ -292,7 +305,7 @@ export function OrdersPanel({
                                 <div className="flex justify-between"><dt className="text-slate-600">Phí vận chuyển</dt><dd className="font-semibold">{new Intl.NumberFormat("vi-VN").format(selectedOrder.PhiVanChuyen)}đ</dd></div>
                                 <div className="flex justify-between border-t border-slate-100 pt-2 text-base"><dt className="font-bold">Tổng cộng</dt><dd className="font-bold text-red-700">{new Intl.NumberFormat("vi-VN").format(selectedOrder.TongTien)}đ</dd></div>
                             </dl>
-                            {["ChoXuLy", "DaDuyet"].includes(selectedOrder.TrangThai) && (
+                            {["ChoXuLy", "DaDuyet", "DangGiao"].includes(selectedOrder.TrangThai) && (
                                 <button
                                     type="button"
                                     disabled={cancelling}

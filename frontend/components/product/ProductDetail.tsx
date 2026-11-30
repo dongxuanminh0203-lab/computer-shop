@@ -54,9 +54,15 @@ export default function ProductDetail({ product }: ProductDetailProps) {
     const [favoriteBusy, setFavoriteBusy] = useState(false);
     const [statusMessage, setStatusMessage] = useState("");
     const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+    const [selectedColorId, setSelectedColorId] = useState<number | null>(
+        () => product.MauSac?.[0]?.MaMau ?? null,
+    );
     const [isGalleryPaused, setIsGalleryPaused] = useState(false);
+    const selectedColor = product.MauSac?.find(
+        (option) => option.MaMau === selectedColorId,
+    ) ?? null;
     const images = Array.from(
-        new Set([product.AnhChinh, ...(product.DanhSachAnh ?? [])].filter(
+        new Set([selectedColor?.Anh, product.AnhChinh, ...(product.DanhSachAnh ?? [])].filter(
             (image): image is string => Boolean(image),
         )),
     );
@@ -99,7 +105,11 @@ export default function ProductDetail({ product }: ProductDetailProps) {
 
     const addToCart = async (goToCart = false) => {
         try {
-            await addCartItem(product.MaSP, quantity);
+            if (product.MauSac?.length && !selectedColor) {
+                setStatusMessage("Vui lòng chọn màu sắc trước khi thêm vào giỏ hàng.");
+                return;
+            }
+            await addCartItem(product.MaSP, quantity, selectedColor?.MaMau);
             if (goToCart) {
                 router.push("/cart");
                 return;
@@ -145,7 +155,8 @@ export default function ProductDetail({ product }: ProductDetailProps) {
                 ? `Sắp hết hàng (${product.SoLuongTon})`
                 : `Còn hàng (${product.SoLuongTon})`
             : "Hết hàng";
-    const oldPrice = product.GiaCu;
+    const currentPrice = selectedColor?.GiaBan ?? product.GiaBan;
+    const oldPrice = selectedColor ? null : product.GiaCu;
     const descriptionSpecs = getTechnicalSpecs(product.MoTa);
     const technicalSpecs = descriptionSpecs;
     const thumbnailIndexes = Array.from(
@@ -273,17 +284,60 @@ export default function ProductDetail({ product }: ProductDetailProps) {
                             Danh mục: <span className="font-medium text-slate-700">{product.TenDM}</span>
                         </p>
 
+                        {product.MauSac && product.MauSac.length > 0 && (
+                            <fieldset className="mt-5">
+                                <legend className="mb-2 text-sm font-semibold text-slate-800">
+                                    Chọn màu sắc
+                                </legend>
+                                <div className="flex flex-wrap gap-2">
+                                    {product.MauSac.map((option) => (
+                                        <button
+                                            aria-pressed={selectedColorId === option.MaMau}
+                                            className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition ${
+                                                selectedColorId === option.MaMau
+                                                    ? "border-blue-600 bg-blue-50 text-blue-800 ring-1 ring-blue-600"
+                                                    : "border-slate-300 text-slate-700 hover:border-blue-300"
+                                            }`}
+                                            key={option.MaMau}
+                                            onClick={() => {
+                                                setSelectedColorId(option.MaMau ?? null);
+                                                setSelectedImageIndex(0);
+                                            }}
+                                            type="button"
+                                        >
+                                            {option.Anh && (
+                                                <Image
+                                                    alt=""
+                                                    className="h-8 w-8 rounded object-cover"
+                                                    height={32}
+                                                    src={option.Anh}
+                                                    unoptimized
+                                                    width={32}
+                                                />
+                                            )}
+                                            <span className="flex flex-col items-start">
+                                                <span>{option.TenMau}</span>
+                                                <span className="text-xs font-semibold text-rose-600">
+                                                    {formatPrice(option.GiaBan)}
+                                                </span>
+                                            </span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </fieldset>
+                        )}
+
                         <div className="mt-6 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                             <p className="text-3xl font-extrabold tracking-tight text-rose-600">
-                                {formatPrice(product.GiaBan)}
+                                {formatPrice(currentPrice)}
                             </p>
-                            {oldPrice !== null && oldPrice > product.GiaBan && (
+                            {oldPrice !== null && oldPrice > currentPrice && (
                                 <>
                                     <p className="text-base text-slate-400 line-through">
                                         {formatPrice(oldPrice)}
                                     </p>
                                     <span className="rounded-md bg-rose-50 px-2 py-1 text-xs font-bold text-rose-600">
-                                        Giảm {Math.round((1 - product.GiaBan / oldPrice) * 100)}%
+                                        Giảm {Math.round((1 - currentPrice / oldPrice) * 100)}%
                                     </span>
                                 </>
                             )}
@@ -335,7 +389,7 @@ export default function ProductDetail({ product }: ProductDetailProps) {
                         <div className="mt-6 grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
                             <button
                                 className="rounded-xl bg-emerald-700 px-5 py-3 font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300"
-                                disabled={product.SoLuongTon < 1}
+                                disabled={product.SoLuongTon < 1 || Boolean(product.MauSac?.length && !selectedColor)}
                                 onClick={() => addToCart()}
                                 type="button"
                             >
@@ -343,7 +397,7 @@ export default function ProductDetail({ product }: ProductDetailProps) {
                             </button>
                             <button
                                 className="rounded-xl bg-orange-600 px-5 py-3 font-semibold text-white transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:bg-slate-300"
-                                disabled={product.SoLuongTon < 1}
+                                disabled={product.SoLuongTon < 1 || Boolean(product.MauSac?.length && !selectedColor)}
                                 onClick={() => addToCart(true)}
                                 type="button"
                             >
@@ -374,7 +428,9 @@ export default function ProductDetail({ product }: ProductDetailProps) {
                             className={`mt-3 min-h-5 text-sm ${
                                 statusMessage.startsWith("Không") ||
                                 statusMessage.startsWith("Bạn cần đăng nhập") ||
-                                statusMessage.startsWith("Số lượng")
+                                statusMessage.startsWith("Số lượng") ||
+                                statusMessage.startsWith("Giỏ hàng") ||
+                                statusMessage.startsWith("Màu sắc")
                                     ? "text-rose-600"
                                     : "text-emerald-700"
                             }`}

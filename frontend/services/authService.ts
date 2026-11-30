@@ -5,6 +5,7 @@ export interface Account {
     name: string;
     email: string;
     role: AccountRole;
+    staffLevel?: "quan_ly" | "nhan_vien" | null;
     phone: string;
     dateOfBirth: string;
     gender: string;
@@ -58,10 +59,14 @@ export async function registerCustomer(data: {
 }
 
 export async function login(
-    role: AccountRole,
+    role: AccountRole | "all",
     data: { identifier: string; password: string; rememberMe: boolean }
 ) {
-    const path = role === "nhan_vien" ? "/login/staff" : "/login/customer";
+    const path = role === "all"
+        ? "/login"
+        : role === "nhan_vien"
+            ? "/login/staff"
+            : "/login/customer";
     return request<{ account: Account }>(path, {
         method: "POST",
         body: JSON.stringify(data),
@@ -102,6 +107,7 @@ export async function getManagedAccounts(
 
 export async function createManagedAccount(data: {
     role: AccountRole;
+    staffLevel?: "quan_ly" | "nhan_vien";
     fullName: string;
     email: string;
     phone: string;
@@ -119,6 +125,7 @@ export async function updateManagedAccount(
     accountId: number,
     data: {
         role: AccountRole;
+        staffLevel?: "quan_ly" | "nhan_vien";
         fullName: string;
         email: string;
         phone: string;

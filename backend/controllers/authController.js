@@ -17,6 +17,7 @@ const publicAccount = (account) => ({
     name: account.HoTen,
     email: account.Email,
     role: account.VaiTro,
+    staffLevel: account.VaiTro === "nhan_vien" ? account.CapDo : null,
     phone: account.SoDienThoai || "",
     dateOfBirth: account.NgaySinh || "",
     gender: account.GioiTinh || ""
@@ -123,15 +124,29 @@ const login = (role) => async (req, res) => {
     }
 
     try {
-        const normalizedIdentifier = role === "khach_hang"
-            ? identifier.trim().toLowerCase().replace(/[\s()-]/g, "")
-            : identifier.trim().toLowerCase();
-        const account = role === "nhan_vien"
-            ? await authModel.findStaffByIdentifier(normalizedIdentifier)
-            : await authModel.findCustomerByIdentifier(normalizedIdentifier);
+        const normalizedIdentifier = role === "nhan_vien"
+            ? identifier.trim().toLowerCase()
+            : identifier.trim().toLowerCase().replace(/[\s()-]/g, "");
+        const accounts = role === "all"
+            ? [
+                await authModel.findStaffByIdentifier(identifier.trim().toLowerCase()),
+                await authModel.findCustomerByIdentifier(normalizedIdentifier)
+            ].filter(Boolean)
+            : [
+                role === "nhan_vien"
+                    ? await authModel.findStaffByIdentifier(normalizedIdentifier)
+                    : await authModel.findCustomerByIdentifier(normalizedIdentifier)
+            ].filter(Boolean);
+        let account = null;
+        for (const candidate of accounts) {
+            if (candidate.TrangThai === "hoat_dong" &&
+                await verifyPassword(password, candidate.MatKhau)) {
+                account = candidate;
+                break;
+            }
+        }
 
-        if (!account || account.TrangThai !== "hoat_dong" ||
-            !(await verifyPassword(password, account.MatKhau))) {
+        if (!account) {
             return res.status(401).json({
                 success: false,
                 message: "Tài khoản hoặc mật khẩu không chính xác."
@@ -257,6 +272,7 @@ const normalizeManagedAccount = (account) => ({
     name: account.HoTen,
     email: account.Email,
     role: account.VaiTro,
+    staffLevel: account.VaiTro === "nhan_vien" ? account.CapDo : null,
     phone: account.SoDienThoai || "",
     dateOfBirth: account.NgaySinh || "",
     gender: account.GioiTinh || "",
@@ -301,6 +317,12 @@ const getManagedAccounts = async (req, res) => {
     if (!["khach_hang", "nhan_vien"].includes(role)) {
         return res.status(400).json({ success: false, message: "Vai trò tài khoản không hợp lệ." });
     }
+    if (role === "nhan_vien" && req.account.CapDo !== "quan_ly") {
+        return res.status(403).json({
+            success: false,
+            message: "Chỉ quản lý mới có quyền xem danh sách nhân viên."
+        });
+    }
 
     try {
         const accounts = await authModel.listAccountsByRole(
@@ -322,6 +344,19 @@ const createManagedAccount = async (req, res) => {
     if (!["khach_hang", "nhan_vien"].includes(role)) {
         return res.status(400).json({ success: false, message: "Vai trò tài khoản không hợp lệ." });
     }
+    const staffLevel = req.body?.staffLevel;
+    if (role === "nhan_vien" && req.account.CapDo !== "quan_ly") {
+        return res.status(403).json({
+            success: false,
+            message: "Chỉ quản lý mới có quyền tạo tài khoản nhân viên."
+        });
+    }
+    if (role === "nhan_vien" && !["quan_ly", "nhan_vien"].includes(staffLevel)) {
+        return res.status(400).json({
+            success: false,
+            message: "Cấp quyền nhân viên không hợp lệ."
+        });
+    }
 
     const validation = validateManagedAccount(req.body || {}, true);
     if (validation.error) {
@@ -333,7 +368,8 @@ const createManagedAccount = async (req, res) => {
         const id = await authModel.createManagedAccount({
             ...validation.value,
             passwordHash,
-            role
+            role,
+            staffLevel
         });
         const account = await authModel.findAccountById(id);
         res.status(201).json({
@@ -362,6 +398,25 @@ const updateManagedAccount = async (req, res) => {
         !["khach_hang", "nhan_vien"].includes(role)) {
         return res.status(400).json({ success: false, message: "Thông tin tài khoản không hợp lệ." });
     }
+    const staffLevel = req.body?.staffLevel;
+    if (role === "nhan_vien" && req.account.CapDo !== "quan_ly") {
+        return res.status(403).json({
+            success: false,
+            message: "Chỉ quản lý mới có quyền cập nhật tài khoản nhân viên."
+        });
+    }
+    if (role === "nhan_vien" && !["quan_ly", "nhan_vien"].includes(staffLevel)) {
+        return res.status(400).json({
+            success: false,
+            message: "Cấp quyền nhân viên không hợp lệ."
+        });
+    }
+    if (accountId === req.account.MaTK && staffLevel !== "quan_ly") {
+        return res.status(400).json({
+            success: false,
+            message: "Không thể tự hạ cấp quyền tài khoản đang đăng nhập."
+        });
+    }
 
     const validation = validateManagedAccount(req.body || {});
     if (validation.error) {
@@ -369,7 +424,10 @@ const updateManagedAccount = async (req, res) => {
     }
 
     try {
-        const updated = await authModel.updateManagedAccount(accountId, role, validation.value);
+        const updated = await authModel.updateManagedAccount(accountId, role, {
+            ...validation.value,
+            staffLevel: role === "nhan_vien" ? staffLevel : undefined
+        });
         if (!updated) {
             return res.status(404).json({ success: false, message: "Không tìm thấy tài khoản." });
         }
@@ -399,6 +457,12 @@ const updateManagedAccountStatus = async (req, res) => {
     }
     if (accountId === req.account.MaTK) {
         return res.status(400).json({ success: false, message: "Không thể khóa chính tài khoản đang đăng nhập." });
+    }
+    if (role === "nhan_vien" && req.account.CapDo !== "quan_ly") {
+        return res.status(403).json({
+            success: false,
+            message: "Chỉ quản lý mới có quyền thay đổi trạng thái nhân viên."
+        });
     }
 
     try {
@@ -450,6 +514,7 @@ module.exports = {
     getManagedAccounts,
     loginCustomer: login("khach_hang"),
     loginStaff: login("nhan_vien"),
+    loginAny: login("all"),
     logout,
     registerCustomer,
     updateCustomerProfile,

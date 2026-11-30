@@ -26,7 +26,7 @@ export default function StaffDashboard() {
     const handleLogout = async () => {
         try {
             await logout();
-            router.replace("/employee/login");
+            router.replace("/login");
             router.refresh();
         } catch (logoutError) {
             setError(
@@ -46,8 +46,8 @@ export default function StaffDashboard() {
             <div className="mx-auto max-w-xl px-6 py-24 text-center">
                 <h1 className="text-2xl font-bold text-gray-900">Khu vực quản lý</h1>
                 <p role="alert" className="mt-3 text-gray-600">{error || "Bạn không có quyền truy cập."}</p>
-                <Link href="/employee/login" className="mt-6 inline-flex rounded-lg bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700">
-                    Đăng nhập quản lý
+                <Link href="/login" className="mt-6 inline-flex rounded-lg bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700">
+                    Đăng nhập
                 </Link>
             </div>
         );

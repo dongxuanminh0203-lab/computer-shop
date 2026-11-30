@@ -70,8 +70,16 @@ const checkout = async (req, res) => {
             data: { order, paymentLink: null },
         });
     } catch (error) {
-        if (["ORDER_CART_EMPTY", "ORDER_STOCK_LIMIT", "ORDER_CUSTOMER_NOT_FOUND"].includes(error.code)) {
-            return res.status(error.code === "ORDER_STOCK_LIMIT" ? 409 : 400).json({
+        if ([
+            "ORDER_CART_EMPTY",
+            "ORDER_STOCK_LIMIT",
+            "ORDER_CUSTOMER_NOT_FOUND",
+            "ORDER_COLOR_REQUIRED",
+            "ORDER_COLOR_INVALID",
+            "ORDER_PRODUCT_NOT_FOUND",
+        ].includes(error.code)) {
+            return res.status(error.code === "ORDER_CART_EMPTY" ||
+                error.code === "ORDER_CUSTOMER_NOT_FOUND" ? 400 : 409).json({
                 success: false,
                 message: error.message,
             });
@@ -156,6 +164,24 @@ const cancelCustomerOrder = async (req, res) => {
         return res.status(400).json({ success: false, message: "Mã đơn hàng không hợp lệ." });
     }
     try {
+        const currentOrder = await orderModel.getCustomerOrder(req.account, orderId);
+        if (!currentOrder) {
+            return res.status(404).json({
+                success: false,
+                message: "Không tìm thấy đơn hàng."
+            });
+        }
+        if (currentOrder.TrangThai === "DangGiao" && currentOrder.GhnShipment?.OrderCode) {
+            try {
+                await ghn.cancelOrders([currentOrder.GhnShipment.OrderCode]);
+            } catch (shippingError) {
+                console.error("GHN không thể hủy vận đơn:", shippingError);
+                return res.status(409).json({
+                    success: false,
+                    message: "Đơn hàng đang giao nhưng GHN không thể hủy vận đơn ở trạng thái hiện tại."
+                });
+            }
+        }
         const order = await orderModel.cancelCustomerOrder(req.account, orderId);
         try {
             await payos.cancelPaymentLink(1000000000 + orderId);

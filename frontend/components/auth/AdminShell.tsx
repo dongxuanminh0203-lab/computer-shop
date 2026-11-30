@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { getCurrentAccount, logout, type Account } from "@/services/authService";
 
 const navigation = [
-    { href: "/admin", label: "Tổng quan", icon: "overview" },
+    { href: "/admin", label: "Báo cáo thống kê", icon: "overview" },
     { href: "/admin/products", label: "Sản phẩm", icon: "products" },
     { href: "/admin/inventory", label: "Kho hàng", icon: "inventory" },
     { href: "/admin/purchases", label: "Phiếu nhập", icon: "purchases" },
@@ -17,15 +17,24 @@ const navigation = [
     { href: "/admin/employees", label: "Nhân viên", icon: "employees" },
 ] as const;
 
-function NavigationLinks({ mobile = false }: { mobile?: boolean }) {
+function NavigationLinks({
+    mobile = false,
+    isManager,
+}: {
+    mobile?: boolean;
+    isManager: boolean;
+}) {
     const pathname = usePathname();
+    const visibleNavigation = navigation.filter((item) =>
+        isManager || (item.href !== "/admin" && item.href !== "/admin/employees"),
+    );
 
     return (
         <nav
             aria-label="Điều hướng quản lý"
             className={mobile ? "flex gap-2 overflow-x-auto px-4 pb-3 lg:hidden" : "space-y-1"}
         >
-            {navigation.map((item) => {
+            {visibleNavigation.map((item) => {
                 const active = item.href === "/admin"
                     ? pathname === item.href
                     : pathname.startsWith(item.href);
@@ -130,12 +139,16 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     const [account, setAccount] = useState<Account | null>(null);
     const [checking, setChecking] = useState(true);
     const [error, setError] = useState("");
+    const isManager = account?.staffLevel === "quan_ly";
 
     useEffect(() => {
         getCurrentAccount()
             .then((current) => {
                 if (current?.role === "nhan_vien") {
                     setAccount(current);
+                    if (current.staffLevel !== "quan_ly" && window.location.pathname === "/admin") {
+                        router.replace("/admin/products");
+                    }
                 }
             })
             .catch((requestError: unknown) => {
@@ -146,14 +159,14 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                 );
             })
             .finally(() => setChecking(false));
-    }, []);
+    }, [router]);
 
     const handleLogout = async () => {
         setError("");
 
         try {
             await logout();
-            router.replace("/employee/login");
+            router.replace("/login");
             router.refresh();
         } catch (logoutError) {
             setError(
@@ -189,17 +202,21 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                         {error || "Vui lòng đăng nhập bằng tài khoản nhân viên để tiếp tục."}
                     </p>
                     <Link
-                        href="/employee/login"
+                        href="/login"
                         className="mt-6 inline-flex w-full items-center justify-center rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-800"
                     >
-                        Đăng nhập quản lý
+                        Đăng nhập
                     </Link>
                 </section>
             </div>
         );
     }
 
-    const pageTitle = pathname === "/admin/products"
+    const restrictedPage = pathname === "/admin" || pathname.startsWith("/admin/employees");
+    const redirectingEmployee = !isManager && pathname === "/admin";
+    const pageTitle = pathname === "/admin"
+        ? "Báo cáo thống kê"
+        : pathname === "/admin/products"
         ? "Sản phẩm"
         : pathname.startsWith("/admin/inventory")
             ? "Kho hàng"
@@ -234,7 +251,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                     Cửa hàng
                 </div>
                 <div className="mt-3">
-                    <NavigationLinks />
+                    <NavigationLinks isManager={isManager} />
                 </div>
 
                 <div className="mt-auto space-y-4">
@@ -254,7 +271,9 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                             </span>
                             <span className="min-w-0">
                                 <span className="block truncate text-sm font-semibold text-white">{account.name}</span>
-                                <span className="mt-0.5 block text-xs text-slate-400">Nhân viên</span>
+                                <span className="mt-0.5 block text-xs text-slate-400">
+                                    {isManager ? "Quản lý" : "Nhân viên"}
+                                </span>
                             </span>
                         </div>
                         <button
@@ -293,7 +312,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                             </button>
                         </div>
                     </div>
-                    <NavigationLinks mobile />
+                    <NavigationLinks mobile isManager={isManager} />
                 </header>
 
                 {error && (
@@ -303,7 +322,15 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                 )}
 
                 <div className="mx-auto w-full max-w-[1440px] px-4 py-7 sm:px-7 lg:px-9 lg:py-9">
-                    {children}
+                    {redirectingEmployee ? (
+                        <p role="status" className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
+                            Đang chuyển đến trang sản phẩm...
+                        </p>
+                    ) : !isManager && restrictedPage ? (
+                        <section role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
+                            Nhân viên không có quyền xem báo cáo thống kê hoặc quản lý tài khoản nhân viên.
+                        </section>
+                    ) : children}
                 </div>
             </div>
         </div>

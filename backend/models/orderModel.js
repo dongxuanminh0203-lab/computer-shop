@@ -1,4 +1,5 @@
 const db = require("../config/database");
+const { ensureColorTables } = require("./productColorModel");
 
 const ensureGhnShipmentTable = async () => {
     await db.query(`
@@ -172,12 +173,61 @@ const getItemsByCart = async (connection, customerId, productIds = null) => {
         ? ` AND cgh.MaSP IN (${productIds.map(() => "?").join(",")})`
         : "";
     const [items] = await connection.query(`
-        SELECT cgh.MaSP, cgh.SoLuong, sp.TenSP, sp.GiaBan, sp.SoLuongTon, sp.TrangThai
+        SELECT cgh.MaSP, cgh.SoLuong, sp.TenSP,
+            COALESCE(pms.GiaBan, sp.GiaBan) AS GiaBan,
+            sp.SoLuongTon, sp.TrangThai,
+            selected.MaMau,
+            pms.MaMau AS MaMauHienTai,
+            COALESCE(pms.TenMau, selected.TenMau) AS TenMau,
+            CASE WHEN pms.MaMau IS NOT NULL THEN pms.Anh ELSE selected.Anh END AS AnhMau,
+            (SELECT COUNT(*) FROM SanPhamMauSac colors WHERE colors.MaSP = sp.MaSP) AS SoMau
         FROM chitietgiohang cgh
         INNER JOIN sanpham sp ON sp.MaSP = cgh.MaSP
+        LEFT JOIN ChiTietGioHangMauSac selected
+            ON selected.MaGH = cgh.MaGH AND selected.MaSP = cgh.MaSP
+        LEFT JOIN SanPhamMauSac pms
+            ON pms.MaMau = selected.MaMau AND pms.MaSP = cgh.MaSP
         WHERE cgh.MaGH = ?${selectedFilter}
         FOR UPDATE
     `, [cartRows[0].MaGH, ...(Array.isArray(productIds) ? productIds : [])]);
+    for (const item of items) {
+        if (Number(item.SoMau) > 0 && item.MaMau == null) {
+            throw Object.assign(new Error(`Vui lòng chọn màu sắc cho sản phẩm "${item.TenSP}" trong giỏ hàng.`), {
+                code: "ORDER_COLOR_REQUIRED",
+            });
+        }
+        if (item.MaMau != null && item.MaMauHienTai == null) {
+            throw Object.assign(new Error(`Màu sắc của sản phẩm "${item.TenSP}" không còn khả dụng.`), {
+                code: "ORDER_COLOR_INVALID",
+            });
+        }
+    }
+    return items;
+};
+
+const getItemsBySnapshot = async (connection, snapshots) => {
+    const items = [];
+    for (const snapshot of snapshots) {
+        const [products] = await connection.query(`
+            SELECT MaSP, TenSP, SoLuongTon, TrangThai
+            FROM sanpham
+            WHERE MaSP = ?
+            FOR UPDATE
+        `, [snapshot.MaSP]);
+        if (!products[0]) {
+            throw Object.assign(new Error("Một sản phẩm trong yêu cầu thanh toán không còn tồn tại."), {
+                code: "ORDER_PRODUCT_NOT_FOUND",
+            });
+        }
+        items.push({
+            ...snapshot,
+            ...products[0],
+            MaSP: Number(products[0].MaSP),
+            SoLuong: Number(snapshot.SoLuong),
+            GiaBan: Number(snapshot.GiaBan),
+            MaMau: snapshot.MaMau == null ? null : Number(snapshot.MaMau),
+        });
+    }
     return items;
 };
 
@@ -203,6 +253,7 @@ const ensurePayosPendingTable = async () => {
 
 const createPayosPending = async (account, checkout) => {
     await ensurePayosPendingTable();
+    await ensureColorTables();
     const connection = await db.getConnection();
     try {
         await connection.beginTransaction();
@@ -220,10 +271,21 @@ const createPayosPending = async (account, checkout) => {
         }
         const shipping = checkout.shippingMethod === "HoaToc" ? 60000 : 30000;
         const total = subtotal + shipping;
+        const checkoutSnapshot = {
+            ...checkout,
+            itemsSnapshot: items.map((item) => ({
+                MaSP: Number(item.MaSP),
+                SoLuong: Number(item.SoLuong),
+                GiaBan: Number(item.GiaBan),
+                MaMau: item.MaMau == null ? null : Number(item.MaMau),
+                TenMau: item.TenMau || null,
+                AnhMau: item.AnhMau || null,
+            })),
+        };
         const [result] = await connection.query(`
             INSERT INTO payos_pending (MaKH, EmailKhachHang, CheckoutData, TongTien)
             VALUES (?, ?, ?, ?)
-        `, [customerId, account.Email, JSON.stringify(checkout), total]);
+        `, [customerId, account.Email, JSON.stringify(checkoutSnapshot), total]);
         const paymentId = Number(result.insertId);
         const orderCode = 1000000000 + paymentId;
         await connection.query(`
@@ -278,11 +340,14 @@ const getPayosPendingStatus = async (account, paymentId) => {
 };
 
 const createOrder = async (account, checkout) => {
+    await ensureColorTables();
     const connection = await db.getConnection();
     try {
         await connection.beginTransaction();
         const customerId = await getCustomerId(connection, account);
-        const items = await getItemsByCart(connection, customerId, checkout.productIds);
+        const items = Array.isArray(checkout.itemsSnapshot)
+            ? await getItemsBySnapshot(connection, checkout.itemsSnapshot)
+            : await getItemsByCart(connection, customerId, checkout.productIds);
         if (!items.length) {
             const error = new Error("Giỏ hàng của bạn đang trống.");
             error.code = "ORDER_CART_EMPTY";
@@ -331,6 +396,12 @@ const createOrder = async (account, checkout) => {
                 INSERT INTO chitietdonhang (MaDH, MaSP, SoLuong, DonGia)
                 VALUES (?, ?, ?, ?)
             `, [orderId, item.MaSP, item.SoLuong, item.GiaBan]);
+            if (item.MaMau != null) {
+                await connection.query(`
+                    INSERT INTO ChiTietDonHangMauSac (MaDH, MaSP, MaMau, TenMau, Anh)
+                    VALUES (?, ?, ?, ?, ?)
+                `, [orderId, item.MaSP, item.MaMau, item.TenMau, item.AnhMau]);
+            }
             await connection.query(
                 "UPDATE sanpham SET SoLuongTon = SoLuongTon - ? WHERE MaSP = ?",
                 [item.SoLuong, item.MaSP],
@@ -344,12 +415,22 @@ const createOrder = async (account, checkout) => {
             : [];
         if (productIds.length) {
             await connection.query(
+                `DELETE selected FROM ChiTietGioHangMauSac selected
+                 INNER JOIN giohang gh ON gh.MaGH = selected.MaGH
+                 WHERE gh.MaKH = ? AND selected.MaSP IN (${productIds.map(() => "?").join(",")})`,
+                [customerId, ...productIds],
+            );
+            await connection.query(
                 `DELETE cgh FROM chitietgiohang cgh
                  INNER JOIN giohang gh ON gh.MaGH = cgh.MaGH
                  WHERE gh.MaKH = ? AND cgh.MaSP IN (${productIds.map(() => "?").join(",")})`,
                 [customerId, ...productIds],
             );
         } else {
+            await connection.query(
+                "DELETE selected FROM ChiTietGioHangMauSac selected INNER JOIN giohang gh ON gh.MaGH = selected.MaGH WHERE gh.MaKH = ?",
+                [customerId],
+            );
             await connection.query(
                 "DELETE cgh FROM chitietgiohang cgh INNER JOIN giohang gh ON gh.MaGH = cgh.MaGH WHERE gh.MaKH = ?",
                 [customerId],
@@ -367,6 +448,7 @@ const createOrder = async (account, checkout) => {
 };
 
 const getOrderById = async (orderId, customerId = null) => {
+    await ensureColorTables();
     const connection = await db.getConnection();
     try {
         let sql = `
@@ -394,9 +476,12 @@ const getOrderById = async (orderId, customerId = null) => {
         const [items] = await connection.query(`
             SELECT ctdh.MaSP, sp.TenSP AS TenSanPham,
                 ctdh.DonGia, ctdh.SoLuong,
+                variant.TenMau,
                 (ctdh.DonGia * ctdh.SoLuong) AS ThanhTien,
                 (
                     SELECT CASE
+                        WHEN variant.Anh IS NOT NULL
+                            THEN variant.Anh
                         WHEN ha.DuLieuAnh IS NOT NULL
                             THEN CONCAT('/api/products/', sp.MaSP, '/images/', ha.MaHA)
                         ELSE ha.DuongDan
@@ -408,6 +493,8 @@ const getOrderById = async (orderId, customerId = null) => {
                 ) AS AnhChinh
             FROM chitietdonhang ctdh
             INNER JOIN sanpham sp ON sp.MaSP = ctdh.MaSP
+            LEFT JOIN ChiTietDonHangMauSac variant
+                ON variant.MaDH = ctdh.MaDH AND variant.MaSP = ctdh.MaSP
             WHERE ctdh.MaDH = ?
             ORDER BY sp.TenSP
         `, [orderId]);
@@ -438,13 +525,16 @@ const getOrderById = async (orderId, customerId = null) => {
 };
 
 const getCustomerOrders = async (account) => {
+    await ensureGhnShipmentTable();
     const connection = await db.getConnection();
     try {
         const customerId = await getCustomerId(connection, account);
         const [orders] = await connection.query(`
             SELECT dh.*,
                 tt.PhuongThuc AS PhuongThucThanhToan,
-                tt.TrangThai AS TrangThaiThanhToan
+                tt.TrangThai AS TrangThaiThanhToan,
+                gs.OrderCode,
+                gs.TrangThaiGHN
             FROM donhang dh
             LEFT JOIN (
                 SELECT tt1.*
@@ -455,6 +545,15 @@ const getCustomerOrders = async (account) => {
                     GROUP BY MaDH
                 ) tt2 ON tt2.MaTT = tt1.MaTT
             ) tt ON tt.MaDH = dh.MaDH
+            LEFT JOIN (
+                SELECT shipment.MaDH, shipment.OrderCode, shipment.TrangThaiGHN
+                FROM ghn_shipment shipment
+                INNER JOIN (
+                    SELECT MaDH, MAX(MaVanDon) AS MaVanDon
+                    FROM ghn_shipment
+                    GROUP BY MaDH
+                ) latest ON latest.MaVanDon = shipment.MaVanDon
+            ) gs ON gs.MaDH = dh.MaDH
             WHERE dh.MaKH = ?
             ORDER BY dh.NgayDat DESC
         `, [customerId]);
@@ -466,6 +565,9 @@ const getCustomerOrders = async (account) => {
             DiaChiGiaoHang: order.DiaChiGiao,
             PhuongThucVanChuyen: order.PhuongThucVC,
             NgayDat: order.NgayDat,
+            GhnShipment: order.OrderCode
+                ? { OrderCode: order.OrderCode, TrangThaiGHN: order.TrangThaiGHN }
+                : null,
         }));
     } finally {
         connection.release();
@@ -630,6 +732,7 @@ const markPayosPaid = async ({ orderCode, amount, reference }) => {
 };
 
 const cancelCustomerOrder = async (account, orderId) => {
+    await ensureColorTables();
     const connection = await db.getConnection();
     try {
         await connection.beginTransaction();
@@ -645,8 +748,8 @@ const cancelCustomerOrder = async (account, orderId) => {
             error.code = "ORDER_NOT_FOUND";
             throw error;
         }
-        if (!["ChoXuLy", "DaDuyet"].includes(orders[0].TrangThai)) {
-            const error = new Error("Chỉ có thể hủy đơn hàng đang chờ xử lý hoặc đã được duyệt.");
+        if (!["ChoXuLy", "DaDuyet", "DangGiao"].includes(orders[0].TrangThai)) {
+            const error = new Error("Chỉ có thể hủy đơn hàng đang chờ xử lý, đã được duyệt hoặc đang giao.");
             error.code = "ORDER_CANCEL_NOT_ALLOWED";
             throw error;
         }
@@ -676,6 +779,20 @@ const cancelCustomerOrder = async (account, orderId) => {
                     ON DUPLICATE KEY UPDATE SoLuong = SoLuong + VALUES(SoLuong)
                 `, [carts[0].MaGH, item.MaSP, item.SoLuong]);
             }
+            await connection.query(`
+                INSERT INTO ChiTietGioHangMauSac
+                    (MaGH, MaSP, MaMau, TenMau, GiaBan, Anh)
+                SELECT ?, variant.MaSP, variant.MaMau, variant.TenMau, ctdh.DonGia, variant.Anh
+                FROM ChiTietDonHangMauSac variant
+                INNER JOIN chitietdonhang ctdh
+                    ON ctdh.MaDH = variant.MaDH AND ctdh.MaSP = variant.MaSP
+                WHERE variant.MaDH = ?
+                ON DUPLICATE KEY UPDATE
+                    MaMau = VALUES(MaMau),
+                    TenMau = VALUES(TenMau),
+                    GiaBan = VALUES(GiaBan),
+                    Anh = VALUES(Anh)
+            `, [carts[0].MaGH, orderId]);
         }
 
         await connection.query(
@@ -707,6 +824,7 @@ const cancelCustomerOrder = async (account, orderId) => {
 };
 
 const deleteOrder = async (orderId, account = null) => {
+    await ensureColorTables();
     const connection = await db.getConnection();
     try {
         await connection.beginTransaction();
@@ -727,6 +845,7 @@ const deleteOrder = async (orderId, account = null) => {
 
         await connection.query("DELETE FROM lichsudonhang WHERE MaDH = ?", [orderId]);
         await connection.query("DELETE FROM thanhtoan WHERE MaDH = ?", [orderId]);
+        await connection.query("DELETE FROM ChiTietDonHangMauSac WHERE MaDH = ?", [orderId]);
         await connection.query("DELETE FROM chitietdonhang WHERE MaDH = ?", [orderId]);
         await connection.query("DELETE FROM donhang WHERE MaDH = ?", [orderId]);
         await connection.commit();

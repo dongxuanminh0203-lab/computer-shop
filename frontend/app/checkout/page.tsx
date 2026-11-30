@@ -229,6 +229,7 @@ export default function CheckoutPage() {
                                         {item.AnhChinh ? <Image src={item.AnhChinh} alt={item.TenSP} width={56} height={56} unoptimized className="h-14 w-14 rounded-lg object-contain" /> : <span className="flex h-14 w-14 items-center justify-center rounded-lg bg-slate-100">💻</span>}
                                         <div className="min-w-0 flex-1">
                                             <p className="truncate text-sm font-medium text-slate-800">{item.TenSP}</p>
+                                            {item.TenMau && <p className="mt-1 text-xs text-slate-500">Màu: {item.TenMau}</p>}
                                             <p className="mt-1 text-xs text-slate-500">Số lượng: {item.SoLuong}</p>
                                         </div>
                                         <strong className="text-sm text-slate-900">{formatPrice(item.GiaBan * item.SoLuong)}</strong>

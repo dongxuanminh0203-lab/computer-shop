@@ -482,9 +482,6 @@ export default function ProductCatalog({
                     Sản phẩm chính hãng
                 </span>
                 <span>Hỗ trợ tư vấn chọn máy</span>
-                <Link href="/employee/login" className="transition hover:text-blue-700">
-                    Đăng nhập quản lý
-                </Link>
             </div>
         </div>
     );

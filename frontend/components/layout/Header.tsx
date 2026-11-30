@@ -166,19 +166,18 @@ export default function Header() {
                 </div>
             </div>
 
-            {/* MANAGEMENT ACCESS */}
-            <div className="border-b bg-white">
-                <div className="mx-auto flex max-w-7xl justify-end gap-5 px-6">
-                    <Link
-                        href={account?.role === "nhan_vien" ? "/admin" : "/employee/login"}
-                        className="py-2 text-sm text-gray-600 transition hover:text-blue-600"
-                    >
-                        {account?.role === "nhan_vien"
-                            ? "🏬 Vào trang quản lý"
-                            : "🔑 Đăng nhập quản lý"}
-                    </Link>
+            {account?.role === "nhan_vien" && (
+                <div className="border-b bg-white">
+                    <div className="mx-auto flex max-w-7xl justify-end gap-5 px-6">
+                        <Link
+                            href="/admin"
+                            className="py-2 text-sm text-gray-600 transition hover:text-blue-600"
+                        >
+                            🏬 Vào trang quản lý
+                        </Link>
+                    </div>
                 </div>
-            </div>
+            )}
         </header>
     );
 }

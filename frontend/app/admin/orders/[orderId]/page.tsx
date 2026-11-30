@@ -251,7 +251,7 @@ export default function AdminOrderDetailPage({ params }: { params: Promise<{ ord
                             {order.Items?.map((item) => (
                                 <tr key={item.MaSP} className="border-t border-slate-100">
                                     <td className="px-5 py-3">{item.AnhChinh ? <Image src={item.AnhChinh} alt={item.TenSanPham} width={48} height={48} unoptimized className="h-12 w-12 rounded-lg object-contain" /> : <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-slate-100">💻</span>}</td>
-                                    <td className="px-5 py-3 font-medium">{item.TenSanPham}</td><td className="px-5 py-3">{formatPrice(item.DonGia)}</td><td className="px-5 py-3">{item.SoLuong}</td><td className="px-5 py-3 font-semibold">{formatPrice(item.ThanhTien)}</td>
+                                    <td className="px-5 py-3 font-medium">{item.TenSanPham}{item.TenMau && <span className="mt-1 block text-xs font-normal text-slate-500">Màu: {item.TenMau}</span>}</td><td className="px-5 py-3">{formatPrice(item.DonGia)}</td><td className="px-5 py-3">{item.SoLuong}</td><td className="px-5 py-3 font-semibold">{formatPrice(item.ThanhTien)}</td>
                                 </tr>
                             ))}
                         </tbody>
