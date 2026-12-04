@@ -7,39 +7,39 @@ import { getHomeData } from "@/services/homeService";
 export default async function HomePage() {
     const { brands, products } = await getHomeData();
 
-    const categories = [
-        "Dell",
-        "HP",
-        "ASUS",
-        "Lenovo",
-        "Apple",
-        "Acer",
-        "MSI",
-        "Linh kiện PC",
-    ];
-
     return (
         <div>
             {/* =========================
                 DANH MỤC
             ========================= */}
-            <section className="border-b bg-white">
+            <section aria-label="Danh mục sản phẩm" className="border-y border-slate-200 bg-white">
                 <div className="mx-auto max-w-7xl px-6">
-                    <div className="flex items-center gap-6 overflow-x-auto py-4">
-                        <span className="whitespace-nowrap font-semibold text-gray-800">
-                            ☰ Danh mục:
+                    <nav className="flex items-center gap-8 overflow-x-auto py-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                        <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-xl font-bold text-slate-900">
+                            <svg
+                                aria-hidden="true"
+                                className="h-6 w-6"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeLinecap="round"
+                                strokeWidth="2.5"
+                                viewBox="0 0 24 24"
+                            >
+                                <path d="M4 6h16M4 12h16M4 18h16" />
+                            </svg>
+                            Danh mục:
                         </span>
 
-                        {categories.map((category) => (
+                        {brands.map((brand) => (
                             <Link
-                                key={category}
-                                href={`/products?brand=${encodeURIComponent(category)}`}
-                                className="whitespace-nowrap text-sm text-gray-600 transition hover:text-blue-600"
+                                key={brand.MaHang}
+                                href={`/products?brand=${brand.MaHang}`}
+                                className="shrink-0 whitespace-nowrap text-lg text-slate-700 transition-colors hover:text-blue-700 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700 sm:text-xl"
                             >
-                                {category}
+                                {brand.TenHang}
                             </Link>
                         ))}
-                    </div>
+                    </nav>
                 </div>
             </section>
 

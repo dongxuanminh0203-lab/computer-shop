@@ -148,6 +148,7 @@ export default function ProductCatalog({
         const maximum = appliedMaxPrice ? Number(appliedMaxPrice) : null;
 
         return products
+            .filter((product) => product.TrangThai !== "NgungBan")
             .filter((product) => selectedBrand === null || product.MaHang === selectedBrand)
             .filter((product) => selectedCategory === null || product.MaDM === selectedCategory)
             .filter((product) => !normalizedSearch || [
@@ -481,9 +482,6 @@ export default function ProductCatalog({
                     Sản phẩm chính hãng
                 </span>
                 <span>Hỗ trợ tư vấn chọn máy</span>
-                <Link href="/employee/login" className="transition hover:text-blue-700">
-                    Đăng nhập quản lý
-                </Link>
             </div>
         </div>
     );

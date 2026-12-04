@@ -6,6 +6,7 @@ const {
     getProductImage,
     createProduct,
     updateProduct,
+    updateInventory,
     deleteProduct
 } = require("../controllers/productController");
 const requireStaff = require("../middleware/requireStaff");
@@ -28,6 +29,7 @@ router.get("/:id", getProduct);
 
 router.post("/", requireStaff, uploadProductImages, createProduct);
 router.put("/:id", requireStaff, uploadProductImages, updateProduct);
+router.patch("/:id/inventory", requireStaff, updateInventory);
 router.delete("/:id", requireStaff, deleteProduct);
 
 module.exports = router;

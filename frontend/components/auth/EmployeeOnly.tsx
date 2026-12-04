@@ -40,10 +40,10 @@ export default function EmployeeOnly({ children }: { children: React.ReactNode }
                     {error || "Trang quản lý chỉ dành cho tài khoản nhân viên."}
                 </p>
                 <Link
-                    href="/employee/login"
+                    href="/login"
                     className="mt-6 inline-flex rounded-lg bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700"
                 >
-                    Đăng nhập quản lý
+                    Đăng nhập
                 </Link>
             </div>
         );

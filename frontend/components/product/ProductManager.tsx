@@ -7,6 +7,7 @@ import {
     Brand,
     Category,
     Product,
+    ProductColorOption,
     createCategory,
     createBrand,
     createProduct,
@@ -22,6 +23,10 @@ import {
 interface SelectedProductImage {
     file: File;
     preview: string;
+}
+
+interface ManagedProductColor extends ProductColorOption {
+    key: string;
 }
 
 interface ProductManagerProps {
@@ -63,15 +68,16 @@ export default function ProductManager({
         GiaNhap: "",
         GiaBan: "",
         GiaCu: "",
-        SoLuongTon: "",
         BaoHanh: "",
-        TrangThai: "ConHang",
         DuongDanAnh: "",
     });
 
     const [loading, setLoading] = useState(false);
     const [imageReading, setImageReading] = useState(false);
     const [selectedImages, setSelectedImages] = useState<SelectedProductImage[]>([]);
+    const [imageOrder, setImageOrder] = useState<string[]>([]);
+    const [draggedImage, setDraggedImage] = useState<string | null>(null);
+    const [colorOptions, setColorOptions] = useState<ManagedProductColor[]>([]);
     const [deletingProductId, setDeletingProductId] = useState<number | null>(null);
     const [brandLoading, setBrandLoading] = useState(false);
     const [catalogLoading, setCatalogLoading] = useState(false);
@@ -105,6 +111,38 @@ export default function ProductManager({
                 ),
         )
         : products;
+    const colorImageChoices = [
+        ...form.DuongDanAnh
+            .split(/\r?\n/)
+            .map((image) => image.trim())
+            .filter(Boolean)
+            .map((image, index) => ({
+                value: image,
+                preview: image,
+                label: `Ảnh sản phẩm ${index + 1}`,
+            })),
+        ...selectedImages.map((image, index) => ({
+            value: `upload:${index}`,
+            preview: image.preview,
+            label: `Ảnh mới ${index + 1}`,
+        })),
+    ];
+    const productImageChoices = imageOrder.flatMap((imageId, orderIndex) => {
+        const uploadMatch = imageId.match(/^upload:(\d+)$/);
+        if (uploadMatch) {
+            const image = selectedImages[Number(uploadMatch[1])];
+            return image ? [{
+                id: imageId,
+                preview: image.preview,
+                label: orderIndex === 0 ? "Ảnh chính" : `Ảnh ${orderIndex + 1}`,
+            }] : [];
+        }
+        return [{
+            id: imageId,
+            preview: imageId,
+            label: orderIndex === 0 ? "Ảnh chính" : `Ảnh ${orderIndex + 1}`,
+        }];
+    });
 
     const handleChange = (
         event: React.ChangeEvent<
@@ -176,7 +214,12 @@ export default function ProductManager({
                 }),
             ));
 
+            const startIndex = selectedImages.length;
             setSelectedImages((current) => [...current, ...selected]);
+            setImageOrder((current) => [
+                ...current,
+                ...selected.map((_, index) => `upload:${startIndex + index}`),
+            ]);
             setMessage(
                 selected.length === 1
                     ? "Đã chọn ảnh. Ảnh sẽ được lưu vào MySQL khi lưu sản phẩm."
@@ -203,12 +246,13 @@ export default function ProductManager({
             GiaNhap: "",
             GiaBan: "",
             GiaCu: "",
-            SoLuongTon: "",
             BaoHanh: "",
-            TrangThai: "ConHang",
             DuongDanAnh: "",
         });
         setSelectedImages([]);
+        setImageOrder([]);
+        setDraggedImage(null);
+        setColorOptions([]);
         setSelectedBrand("");
         setEditingProductId(null);
     };
@@ -233,13 +277,17 @@ export default function ProductManager({
                 GiaNhap: String(product.GiaNhap),
                 GiaBan: String(product.GiaBan),
                 GiaCu: product.GiaCu === null ? "" : String(product.GiaCu),
-                SoLuongTon: String(product.SoLuongTon),
                 BaoHanh: product.BaoHanh === null ? "" : String(product.BaoHanh),
-                TrangThai: product.TrangThai,
                 DuongDanAnh: (product.DanhSachAnh ??
                     (product.AnhChinh ? [product.AnhChinh] : [])).join("\n"),
             });
             setSelectedImages([]);
+            setImageOrder(product.DanhSachAnh ?? (product.AnhChinh ? [product.AnhChinh] : []));
+            setDraggedImage(null);
+            setColorOptions((product.MauSac ?? []).map((option) => ({
+                ...option,
+                key: `existing-${option.MaMau}`,
+            })));
             setSelectedBrand(product.MaHang);
             setEditingProductId(product.MaSP);
             setShowBrandForm(false);
@@ -259,6 +307,34 @@ export default function ProductManager({
         } finally {
             setLoading(false);
         }
+    };
+
+    const handleGalleryChange = (
+        event: React.ChangeEvent<HTMLTextAreaElement>,
+    ) => {
+        const value = event.target.value;
+        const imageUrls = value.split(/\r?\n/).map((image) => image.trim()).filter(Boolean);
+        setForm((current) => ({ ...current, DuongDanAnh: value }));
+        setImageOrder((current) => {
+            const existing = current.filter((image) => !image.startsWith("upload:"));
+            const retained = existing.filter((image) => imageUrls.includes(image));
+            const added = imageUrls.filter((image) => !retained.includes(image));
+            return [...retained, ...added, ...current.filter((image) => image.startsWith("upload:"))];
+        });
+    };
+
+    const reorderProductImages = (targetImage: string) => {
+        if (!draggedImage || draggedImage === targetImage) return;
+        setImageOrder((current) => {
+            const from = current.indexOf(draggedImage);
+            const to = current.indexOf(targetImage);
+            if (from < 0 || to < 0) return current;
+            const reordered = [...current];
+            reordered.splice(from, 1);
+            reordered.splice(to, 0, draggedImage);
+            return reordered;
+        });
+        setDraggedImage(null);
     };
 
     const handleDelete = async (product: Product) => {
@@ -555,19 +631,20 @@ export default function ProductManager({
                 MaDM: Number(form.MaDM),
                 TenSP: form.TenSP,
                 MoTa: form.MoTa,
-                GiaNhap: Number(form.GiaNhap),
+                ...(form.GiaNhap !== "" ? { GiaNhap: Number(form.GiaNhap) } : {}),
                 GiaBan: Number(form.GiaBan),
                 GiaCu: form.GiaCu
                     ? Number(form.GiaCu)
                     : null,
-                SoLuongTon: Number(form.SoLuongTon),
                 BaoHanh: Number(form.BaoHanh),
-                TrangThai: form.TrangThai,
                 DuongDanAnh: form.DuongDanAnh,
-                DanhSachAnh: form.DuongDanAnh
-                    .split(/\r?\n/)
-                    .map((image) => image.trim())
-                    .filter(Boolean),
+                DanhSachAnh: imageOrder,
+                MauSac: colorOptions.map((option) => ({
+                    MaMau: option.MaMau,
+                    TenMau: option.TenMau.trim(),
+                    GiaBan: Number(option.GiaBan),
+                    Anh: option.Anh,
+                })),
             };
             const result = editingProductId === null
                 ? await createProduct(productData, selectedImages.map(({ file }) => file))
@@ -601,13 +678,14 @@ export default function ProductManager({
                 GiaNhap: "",
                 GiaBan: "",
                 GiaCu: "",
-                SoLuongTon: "",
                 BaoHanh: "",
-                TrangThai: "ConHang",
                 DuongDanAnh: "",
             });
 
             setSelectedImages([]);
+            setImageOrder([]);
+            setDraggedImage(null);
+            setColorOptions([]);
             setSelectedBrand("");
 
             setTimeout(() => {
@@ -1082,7 +1160,7 @@ export default function ProductManager({
                         {/* IMPORT PRICE */}
                         <div>
                             <label className="mb-2 block text-sm font-medium">
-                                Giá nhập *
+                                Giá nhập (tùy chọn)
                             </label>
 
                             <input
@@ -1091,10 +1169,12 @@ export default function ProductManager({
                                 min="0"
                                 value={form.GiaNhap}
                                 onChange={handleChange}
-                                required
                                 placeholder="0"
                                 className="w-full rounded-lg border px-4 py-3 outline-none focus:border-blue-500"
                             />
+                            <p className="mt-1 text-xs text-slate-500">
+                                Để trống để cập nhật giá nhập khi lập phiếu nhập kho.
+                            </p>
                         </div>
 
                         {/* SALE PRICE */}
@@ -1132,24 +1212,6 @@ export default function ProductManager({
                             />
                         </div>
 
-                        {/* STOCK */}
-                        <div>
-                            <label className="mb-2 block text-sm font-medium">
-                                Số lượng tồn *
-                            </label>
-
-                            <input
-                                name="SoLuongTon"
-                                type="number"
-                                min="0"
-                                value={form.SoLuongTon}
-                                onChange={handleChange}
-                                required
-                                placeholder="0"
-                                className="w-full rounded-lg border px-4 py-3 outline-none focus:border-blue-500"
-                            />
-                        </div>
-
                         {/* WARRANTY */}
                         <div>
                             <label className="mb-2 block text-sm font-medium">
@@ -1165,36 +1227,6 @@ export default function ProductManager({
                                 placeholder="24"
                                 className="w-full rounded-lg border px-4 py-3 outline-none focus:border-blue-500"
                             />
-                        </div>
-
-                        {/* STATUS */}
-                        <div>
-                            <label className="mb-2 block text-sm font-medium">
-                                Trạng thái
-                            </label>
-
-                            <select
-                                name="TrangThai"
-                                value={form.TrangThai}
-                                onChange={handleChange}
-                                className="w-full rounded-lg border bg-white px-4 py-3 outline-none focus:border-blue-500"
-                            >
-                                <option value="ConHang">
-                                    Còn hàng
-                                </option>
-
-                                <option value="SapHet">
-                                    Sắp hết
-                                </option>
-
-                                <option value="HetHang">
-                                    Hết hàng
-                                </option>
-
-                                <option value="NgungBan">
-                                    Ngừng bán
-                                </option>
-                            </select>
                         </div>
 
                         {/* PRODUCT IMAGES */}
@@ -1219,19 +1251,26 @@ export default function ProductManager({
                             <p className="mt-2 text-xs text-gray-500">
                                 Chọn ảnh JPEG, PNG hoặc WebP, tối đa 5 MB mỗi ảnh.
                                 Tối đa 8 ảnh từ thiết bị cho mỗi sản phẩm.
-                                Ảnh được lưu vào MySQL khi lưu sản phẩm; ảnh đầu tiên là ảnh chính.
+                                Kéo thả để sắp xếp; ảnh đầu tiên là ảnh chính.
                             </p>
 
-                            {(form.DuongDanAnh.trim() || selectedImages.length > 0) && (
+                            {productImageChoices.length > 0 && (
                                 <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                                    {form.DuongDanAnh
-                                        .split(/\r?\n/)
-                                        .map((image) => image.trim())
-                                        .filter(Boolean)
-                                        .map((image, index) => (
+                                    {productImageChoices.map((image, index) => (
                                             <div
-                                                className="overflow-hidden rounded-lg border border-slate-200 bg-white"
-                                                key={`${image}-${index}`}
+                                                aria-label={`Ảnh ${index + 1}, kéo để sắp xếp`}
+                                                className={`overflow-hidden rounded-lg border border-slate-200 bg-white transition ${
+                                                    draggedImage === image.id ? "opacity-50" : ""
+                                                }`}
+                                                draggable
+                                                key={image.id}
+                                                onDragEnd={() => setDraggedImage(null)}
+                                                onDragOver={(event) => event.preventDefault()}
+                                                onDragStart={() => setDraggedImage(image.id)}
+                                                onDrop={(event) => {
+                                                    event.preventDefault();
+                                                    reorderProductImages(image.id);
+                                                }}
                                             >
                                                 <div className="relative h-28 bg-slate-50">
                                                     <Image
@@ -1239,49 +1278,174 @@ export default function ProductManager({
                                                         className="object-contain p-2"
                                                         fill
                                                         sizes="(max-width: 640px) 50vw, 25vw"
-                                                        src={image}
+                                                        src={image.preview}
                                                         unoptimized
                                                     />
+                                                    <button
+                                                        aria-label={`Bỏ ảnh ${index + 1}`}
+                                                        className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-white text-lg font-bold leading-none text-red-600 shadow hover:bg-red-50"
+                                                        onClick={() => {
+                                                            const uploadMatch = image.id.match(/^upload:(\d+)$/);
+                                                            if (uploadMatch) {
+                                                                const removedIndex = Number(uploadMatch[1]);
+                                                                setSelectedImages((current) =>
+                                                                    current.filter((_, fileIndex) => fileIndex !== removedIndex),
+                                                                );
+                                                                setImageOrder((current) => current
+                                                                    .filter((item) => item !== image.id)
+                                                                    .map((item) => {
+                                                                        const match = item.match(/^upload:(\d+)$/);
+                                                                        if (!match) return item;
+                                                                        const fileIndex = Number(match[1]);
+                                                                        return fileIndex > removedIndex
+                                                                            ? `upload:${fileIndex - 1}`
+                                                                            : item;
+                                                                    }));
+                                                                setColorOptions((current) => current.map((option) => {
+                                                                    const match = option.Anh?.match(/^upload:(\d+)$/);
+                                                                    if (!match) return option;
+                                                                    const fileIndex = Number(match[1]);
+                                                                    if (fileIndex === removedIndex) return { ...option, Anh: null };
+                                                                    return fileIndex > removedIndex
+                                                                        ? { ...option, Anh: `upload:${fileIndex - 1}` }
+                                                                        : option;
+                                                                }));
+                                                            } else {
+                                                                setForm((current) => ({
+                                                                    ...current,
+                                                                    DuongDanAnh: current.DuongDanAnh
+                                                                        .split(/\r?\n/)
+                                                                        .map((item) => item.trim())
+                                                                        .filter((item) => item && item !== image.id)
+                                                                        .join("\n"),
+                                                                }));
+                                                                setImageOrder((current) => current.filter((item) => item !== image.id));
+                                                                setColorOptions((current) => current.map((option) =>
+                                                                    option.Anh === image.id ? { ...option, Anh: null } : option,
+                                                                ));
+                                                            }
+                                                        }}
+                                                        onDragStart={(event) => event.stopPropagation()}
+                                                        type="button"
+                                                    >
+                                                        ×
+                                                    </button>
                                                 </div>
                                                 <p className="truncate border-t px-2 py-1.5 text-xs text-slate-500">
-                                                    {index === 0 ? "Ảnh chính" : `Ảnh ${index + 1}`}
+                                                    {image.label}
                                                 </p>
                                             </div>
                                         ))}
-                                    {selectedImages.map(({ file, preview }, index) => (
-                                        <div
-                                            className="overflow-hidden rounded-lg border border-slate-200 bg-white"
-                                            key={`${file.name}-${file.lastModified}-${index}`}
-                                        >
-                                            <div className="relative h-28 bg-slate-50">
-                                                <Image
-                                                    alt={file.name}
-                                                    className="object-contain p-2"
-                                                    fill
-                                                    sizes="(max-width: 640px) 50vw, 25vw"
-                                                    src={preview}
-                                                    unoptimized
-                                                />
-                                                <button
-                                                    aria-label={`Bỏ ảnh ${file.name}`}
-                                                    className="absolute right-1 top-1 rounded-full bg-white px-2 py-1 text-sm font-bold text-red-600 shadow hover:bg-red-50"
-                                                    onClick={() => setSelectedImages((current) =>
-                                                        current.filter((image) => image.file !== file),
-                                                    )}
-                                                    type="button"
-                                                >
-                                                    ×
-                                                </button>
-                                            </div>
-                                            <p className="truncate border-t px-2 py-1.5 text-xs text-slate-500">
-                                                {form.DuongDanAnh.trim() || index > 0
-                                                    ? `Ảnh ${form.DuongDanAnh.trim() ? index + 2 : index + 1}`
-                                                    : "Ảnh chính"} · {file.name}
-                                            </p>
-                                        </div>
-                                    ))}
                                 </div>
                             )}
+
+                            <section className="md:col-span-2 rounded-xl border border-slate-200 p-4">
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <div>
+                                        <h3 className="font-semibold text-slate-800">Màu sắc tùy chọn</h3>
+                                        <p className="mt-1 text-xs text-slate-500">
+                                            Không có màu thì để trống. Tồn kho dùng chung; chọn ảnh cho từng màu từ thư viện ảnh sản phẩm.
+                                        </p>
+                                    </div>
+                                    <button
+                                        className="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+                                        disabled={colorOptions.length >= 20}
+                                        onClick={() => setColorOptions((current) => [
+                                            ...current,
+                                            {
+                                                key: `new-${Date.now()}-${Math.random()}`,
+                                                TenMau: "",
+                                                GiaBan: Number(form.GiaBan) || 0,
+                                                Anh: null,
+                                            },
+                                        ])}
+                                        type="button"
+                                    >
+                                        + Thêm màu
+                                    </button>
+                                </div>
+                                {colorOptions.length > 0 && (
+                                    <div className="mt-4 space-y-3">
+                                        {colorOptions.map((option, index) => {
+                                            const selectedImage = colorImageChoices.find(
+                                                (image) => image.value === option.Anh,
+                                            );
+                                            return (
+                                            <div className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-[1fr_150px_minmax(180px,1fr)_auto]" key={option.key}>
+                                                <label className="text-xs font-medium text-slate-600">
+                                                    Tên màu
+                                                    <input
+                                                        className="mt-1 w-full rounded-md border bg-white px-3 py-2 text-sm"
+                                                        maxLength={50}
+                                                        onChange={(event) => setColorOptions((current) => current.map((item) =>
+                                                            item.key === option.key ? { ...item, TenMau: event.target.value } : item,
+                                                        ))}
+                                                        placeholder="Ví dụ: Bạc"
+                                                        required
+                                                        value={option.TenMau}
+                                                    />
+                                                </label>
+                                                <label className="text-xs font-medium text-slate-600">
+                                                    Giá bán
+                                                    <input
+                                                        className="mt-1 w-full rounded-md border bg-white px-3 py-2 text-sm"
+                                                        min="0"
+                                                        onChange={(event) => setColorOptions((current) => current.map((item) =>
+                                                            item.key === option.key ? { ...item, GiaBan: Number(event.target.value) } : item,
+                                                        ))}
+                                                        required
+                                                        type="number"
+                                                        value={option.GiaBan}
+                                                    />
+                                                </label>
+                                                <div className="text-xs font-medium text-slate-600">
+                                                    <label htmlFor={`color-image-${option.key}`}>Ảnh đại diện màu</label>
+                                                    <div className="mt-1 flex items-center gap-3">
+                                                        {selectedImage ? (
+                                                            <Image
+                                                                alt={`Ảnh màu ${option.TenMau || index + 1}`}
+                                                                className="h-14 w-14 rounded-md border bg-white object-contain p-1"
+                                                                height={56}
+                                                                src={selectedImage.preview}
+                                                                unoptimized
+                                                                width={56}
+                                                            />
+                                                        ) : (
+                                                            <span className="flex h-14 w-14 items-center justify-center rounded-md border bg-white text-xl text-slate-300">＋</span>
+                                                        )}
+                                                        <select
+                                                            className="min-w-0 flex-1 rounded-md border bg-white px-2 py-2 text-xs"
+                                                            id={`color-image-${option.key}`}
+                                                            onChange={(event) => setColorOptions((current) => current.map((item) =>
+                                                                item.key === option.key
+                                                                    ? { ...item, Anh: event.target.value || null }
+                                                                    : item,
+                                                            ))}
+                                                            value={option.Anh ?? ""}
+                                                        >
+                                                            <option value="">Ảnh mặc định sản phẩm</option>
+                                                            {colorImageChoices.map((image) => (
+                                                                <option key={image.value} value={image.value}>
+                                                                    {image.label}
+                                                                </option>
+                                                            ))}
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                                <button
+                                                    aria-label={`Xóa màu ${option.TenMau || index + 1}`}
+                                                    className="self-end rounded-md px-3 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-50"
+                                                    onClick={() => setColorOptions((current) => current.filter((item) => item.key !== option.key))}
+                                                    type="button"
+                                                >
+                                                    Xóa
+                                                </button>
+                                            </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </section>
 
                             <details className="mt-4">
                                 <summary className="cursor-pointer text-xs font-medium text-slate-500 hover:text-slate-700">
@@ -1290,7 +1454,7 @@ export default function ProductManager({
                                 <textarea
                                     name="DuongDanAnh"
                                     value={form.DuongDanAnh}
-                                    onChange={handleChange}
+                                    onChange={handleGalleryChange}
                                     rows={3}
                                     placeholder={"/images/products/dell-xps-front.jpg\n/images/products/dell-xps-side.jpg"}
                                     className="mt-2 w-full rounded-lg border px-4 py-3 outline-none focus:border-blue-500"
@@ -1434,14 +1598,6 @@ export default function ProductManager({
                                         Giá bán
                                     </th>
 
-                                    <th className="px-6 py-4">
-                                        Tồn kho
-                                    </th>
-
-                                    <th className="px-6 py-4">
-                                        Trạng thái
-                                    </th>
-
                                     <th className="px-6 py-4 text-right">
                                         Thao tác
                                     </th>
@@ -1475,14 +1631,6 @@ export default function ProductManager({
                                                 product.GiaBan
                                             )}
                                             đ
-                                        </td>
-
-                                        <td className="px-6 py-4">
-                                            {product.SoLuongTon}
-                                        </td>
-
-                                        <td className="px-6 py-4">
-                                            {product.TrangThai}
                                         </td>
 
                                         <td className="px-6 py-4">

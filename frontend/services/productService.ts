@@ -12,6 +12,14 @@ export interface Category {
     TenHang: string;
 }
 
+export interface ProductColorOption {
+    MaMau?: number;
+    MaSP?: number;
+    TenMau: string;
+    GiaBan: number;
+    Anh: string | null;
+}
+
 export interface Product {
     MaSP: number;
     MaSKU: string;
@@ -36,6 +44,7 @@ export interface Product {
 
     AnhChinh: string | null;
     DanhSachAnh?: string[];
+    MauSac?: ProductColorOption[];
 }
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
@@ -55,6 +64,12 @@ function resolveProductImages(product: Product): Product {
         DanhSachAnh: product.DanhSachAnh?.map((image) =>
             resolveImageUrl(image) ?? image,
         ),
+        MauSac: product.MauSac?.map((option) => ({
+            ...option,
+            MaMau: option.MaMau === undefined ? undefined : Number(option.MaMau),
+            GiaBan: Number(option.GiaBan),
+            Anh: resolveImageUrl(option.Anh),
+        })),
     };
 }
 
@@ -64,14 +79,13 @@ export interface ProductInput {
     MaDM: number;
     TenSP: string;
     MoTa: string;
-    GiaNhap: number;
+    GiaNhap?: number;
     GiaBan: number;
     GiaCu: number | null;
-    SoLuongTon: number;
     BaoHanh: number;
-    TrangThai: string;
     DuongDanAnh: string;
     DanhSachAnh: string[];
+    MauSac: ProductColorOption[];
 }
 
 export async function getProducts(): Promise<Product[]> {
@@ -266,14 +280,30 @@ export async function deleteCategory(id: number): Promise<string> {
     return result.message;
 }
 
-function createProductFormData(data: ProductInput, files: File[]): FormData {
+function createProductFormData(
+    data: ProductInput,
+    files: File[],
+): FormData {
     const formData = new FormData();
-    formData.append("product", JSON.stringify(data));
+    const apiOrigin = API_URL.replace(/\/$/, "");
+    const payload = {
+        ...data,
+        MauSac: data.MauSac.map((option) => ({
+            ...option,
+            Anh: option.Anh?.startsWith(`${apiOrigin}/api/products/`)
+                ? option.Anh.slice(apiOrigin.length)
+                : option.Anh,
+        })),
+    };
+    formData.append("product", JSON.stringify(payload));
     files.forEach((file) => formData.append("images", file));
     return formData;
 }
 
-export async function createProduct(data: ProductInput, files: File[] = []) {
+export async function createProduct(
+    data: ProductInput,
+    files: File[] = [],
+) {
     const response = await fetch(`${API_URL}/api/products`, {
         method: "POST",
         credentials: "include",
@@ -312,6 +342,23 @@ export async function updateProduct(
         ...result,
         data: resolveProductImages(result.data as Product),
     } as { message: string; data: Product };
+}
+
+export async function updateInventory(
+    id: number,
+    data: { SoLuongTon: number; TrangThai: "ConHang" | "SapHet" | "NgungBan" },
+): Promise<string> {
+    const response = await fetch(`${API_URL}/api/products/${id}/inventory`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+        throw new Error(result.message || "Không thể cập nhật kho hàng");
+    }
+    return result.message;
 }
 
 export async function deleteProduct(id: number): Promise<string> {

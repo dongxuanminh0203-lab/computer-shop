@@ -1,197 +1,189 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 
-import { getProducts, type Product } from "@/services/productService";
+import { getStoreReport, type ReportGroupBy, type StoreReport } from "@/services/reportService";
 
-const formatNumber = (value: number) => new Intl.NumberFormat("vi-VN").format(value);
-const formatPrice = (value: number) =>
-    `${new Intl.NumberFormat("vi-VN").format(value)} ₫`;
-
-const getInventoryStatus = (product: Product) => {
-    if (product.SoLuongTon <= 0) {
-        return { label: "Hết hàng", className: "bg-red-50 text-red-700" };
-    }
-    if (product.SoLuongTon <= 5 || product.TrangThai === "SapHet") {
-        return { label: "Sắp hết", className: "bg-amber-50 text-amber-700" };
-    }
-    if (product.TrangThai === "NgungBan") {
-        return { label: "Ngừng bán", className: "bg-slate-100 text-slate-600" };
-    }
-    return { label: "Còn hàng", className: "bg-emerald-50 text-emerald-700" };
+const formatNumber = (value: number) => new Intl.NumberFormat("vi-VN").format(value || 0);
+const formatPrice = (value: number) => `${formatNumber(value)} ₫`;
+const localDate = (date: Date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
 };
 
-function MetricCard({
-    label,
-    value,
-    note,
-    tone,
-    icon,
-}: {
-    label: string;
-    value: number;
-    note: string;
-    tone: "blue" | "violet" | "amber" | "red";
-    icon: "catalog" | "stock" | "warning" | "empty";
-}) {
-    const colors = {
-        blue: "bg-blue-50 text-blue-700",
-        violet: "bg-violet-50 text-violet-700",
-        amber: "bg-amber-50 text-amber-700",
-        red: "bg-red-50 text-red-700",
-    };
+const statusNames: Record<string, string> = {
+    ChoXuLy: "Chờ xử lý",
+    DaDuyet: "Đã duyệt",
+    DangGiao: "Đang giao",
+    HoanThanh: "Hoàn thành",
+    DaHuy: "Đã hủy",
+};
 
+function MetricCard({ label, value, note, color }: { label: string; value: string; note: string; color: string }) {
     return (
-        <article className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,0.03)] sm:p-6">
-            <div className="flex items-start justify-between gap-3">
-                <p className="text-sm font-medium text-slate-500">{label}</p>
-                <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${colors[tone]}`}>
-                    <MetricIcon name={icon} />
-                </span>
-            </div>
-            <p className="mt-4 text-3xl font-bold tracking-tight text-slate-900">{formatNumber(value)}</p>
+        <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <p className="text-sm font-medium text-slate-500">{label}</p>
+            <p className={`mt-3 text-2xl font-bold tracking-tight ${color}`}>{value}</p>
             <p className="mt-1 text-xs text-slate-400">{note}</p>
         </article>
     );
 }
 
-function MetricIcon({ name }: { name: "catalog" | "stock" | "warning" | "empty" }) {
-    return (
-        <svg aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" viewBox="0 0 24 24">
-            {name === "catalog" && <><path d="M4 5.5 12 2l8 3.5L12 9 4 5.5Z" /><path d="M4 5.5v13L12 22l8-3.5v-13M12 9v13" /></>}
-            {name === "stock" && <><path d="M4 7h16M6 4h12l1 16H5L6 4Z" /><path d="M9 10v6m6-6v6" /></>}
-            {name === "warning" && <><path d="m12 3 10 18H2L12 3Z" /><path d="M12 9v5m0 3h.01" /></>}
-            {name === "empty" && <><path d="M4 7h16M6 4h12l1 16H5L6 4Z" /><path d="M9 12h6" /></>}
-        </svg>
-    );
-}
+export default function AdminPage() {
+    const today = useMemo(() => new Date(), []);
+    const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+    const [startDate, setStartDate] = useState(localDate(monthStart));
+    const [endDate, setEndDate] = useState(localDate(today));
+    const [groupBy, setGroupBy] = useState<ReportGroupBy>("day");
+    const [report, setReport] = useState<StoreReport | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+    const [refreshKey, setRefreshKey] = useState(0);
 
-export default async function AdminPage() {
-    const products = await getProducts();
-    const totalStock = products.reduce((sum, product) => sum + product.SoLuongTon, 0);
-    const lowStock = products.filter(
-        (product) => product.SoLuongTon > 0 &&
-            (product.SoLuongTon <= 5 || product.TrangThai === "SapHet")
-    );
-    const outOfStock = products.filter((product) => product.SoLuongTon <= 0);
-    const recentProducts = [...products]
-        .sort((a, b) => new Date(b.NgayTao).getTime() - new Date(a.NgayTao).getTime())
-        .slice(0, 5);
+    useEffect(() => {
+        let active = true;
+        getStoreReport({ startDate, endDate, groupBy })
+            .then((data) => {
+                if (!active) return;
+                setReport(data);
+                setError("");
+            })
+            .catch((requestError: unknown) => {
+                if (!active) return;
+                setError(requestError instanceof Error ? requestError.message : "Không thể tải báo cáo thống kê.");
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [startDate, endDate, groupBy, refreshKey]);
+
+    const maxRevenue = Math.max(...(report?.trend.map((point) => point.revenue) || [0]), 1);
+    const averageOrder = report?.summary.orderCount
+        ? report.summary.revenue / report.summary.orderCount
+        : 0;
 
     return (
-        <div className="space-y-8">
-            <section className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+        <div className="space-y-7">
+            <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
                 <div>
                     <p className="text-sm font-medium text-blue-700">Bảng điều khiển</p>
-                    <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
-                        Tổng quan cửa hàng
-                    </h2>
-                    <p className="mt-2 text-sm text-slate-500">
-                        Theo dõi danh mục sản phẩm và tình hình tồn kho.
-                    </p>
+                    <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Báo cáo thống kê</h2>
+                    <p className="mt-2 text-sm text-slate-500">Tổng hợp doanh thu, lợi nhuận, đơn hàng và hiệu quả sản phẩm.</p>
                 </div>
-                <Link
-                    href="/admin/products"
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
-                >
-                    <span aria-hidden="true" className="text-lg leading-none">+</span>
-                    Quản lý sản phẩm
+                <Link href="/admin/orders" className="inline-flex items-center justify-center rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-800">
+                    Quản lý đơn hàng
                 </Link>
             </section>
 
-            <section aria-label="Thống kê sản phẩm" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <MetricCard label="Sản phẩm" value={products.length} note="Tổng số sản phẩm trong cửa hàng" tone="blue" icon="catalog" />
-                <MetricCard label="Tồn kho" value={totalStock} note="Tổng số lượng sản phẩm hiện có" tone="violet" icon="stock" />
-                <MetricCard label="Sắp hết hàng" value={lowStock.length} note="Số lượng thấp hoặc được đánh dấu sắp hết" tone="amber" icon="warning" />
-                <MetricCard label="Hết hàng" value={outOfStock.length} note="Sản phẩm có số lượng tồn bằng 0" tone="red" icon="empty" />
+            <section className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-[1fr_1fr_190px_auto] lg:items-end">
+                <label className="text-xs font-semibold text-slate-600">Từ ngày
+                    <input type="date" value={startDate} max={endDate} onChange={(event) => { setLoading(true); setStartDate(event.target.value); }} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-800" />
+                </label>
+                <label className="text-xs font-semibold text-slate-600">Đến ngày
+                    <input type="date" value={endDate} min={startDate} max={localDate(today)} onChange={(event) => { setLoading(true); setEndDate(event.target.value); }} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-800" />
+                </label>
+                <label className="text-xs font-semibold text-slate-600">Nhóm biểu đồ
+                    <select value={groupBy} onChange={(event) => { setLoading(true); setGroupBy(event.target.value as ReportGroupBy); }} className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-800">
+                        <option value="day">Theo ngày</option>
+                        <option value="month">Theo tháng</option>
+                        <option value="year">Theo năm</option>
+                    </select>
+                </label>
+                <button type="button" onClick={() => { setLoading(true); setError(""); setRefreshKey((key) => key + 1); }} disabled={loading} className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+                    {loading ? "Đang tải..." : "Lọc báo cáo"}
+                </button>
             </section>
 
-            <section className="grid gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(280px,0.85fr)]">
-                <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_8px_rgba(15,23,42,0.03)]">
-                    <div className="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-6">
-                        <div>
-                            <h3 className="font-semibold text-slate-900">Sản phẩm gần đây</h3>
-                            <p className="mt-1 text-xs text-slate-400">Danh sách cập nhật từ kho hàng</p>
-                        </div>
-                        <Link href="/admin/products" className="text-xs font-semibold text-blue-700 hover:text-blue-900">
-                            Xem tất cả
-                        </Link>
-                    </div>
-                    {recentProducts.length === 0 ? (
-                        <div className="px-6 py-14 text-center">
-                            <p className="text-sm font-medium text-slate-700">Chưa có sản phẩm</p>
-                            <p className="mt-1 text-xs text-slate-400">Thêm sản phẩm để bắt đầu quản lý cửa hàng.</p>
-                        </div>
-                    ) : (
-                        <div className="overflow-x-auto">
-                            <table className="w-full min-w-[620px] text-left">
-                                <thead>
-                                    <tr className="bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                                        <th className="px-6 py-3">Sản phẩm</th>
-                                        <th className="px-4 py-3">Hãng</th>
-                                        <th className="px-4 py-3">Giá bán</th>
-                                        <th className="px-6 py-3">Tồn kho</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100">
-                                    {recentProducts.map((product) => {
-                                        const status = getInventoryStatus(product);
-                                        return (
-                                            <tr key={product.MaSP} className="text-sm">
-                                                <td className="px-6 py-4">
-                                                    <p className="max-w-[240px] truncate font-medium text-slate-800">{product.TenSP}</p>
-                                                    <p className="mt-1 text-xs text-slate-400">Mã sản phẩm: {product.MaSKU}</p>
-                                                </td>
-                                                <td className="px-4 py-4 text-slate-500">{product.TenHang}</td>
-                                                <td className="whitespace-nowrap px-4 py-4 font-medium text-slate-700">{formatPrice(product.GiaBan)}</td>
-                                                <td className="px-6 py-4">
-                                                    <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${status.className}`}>
-                                                        {product.SoLuongTon} · {status.label}
-                                                    </span>
-                                                </td>
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
-                </div>
+            {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
 
-                <aside className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,0.03)] sm:p-6">
-                    <div className="flex items-start justify-between gap-3">
-                        <div>
-                            <h3 className="font-semibold text-slate-900">Cần chú ý</h3>
-                            <p className="mt-1 text-xs text-slate-400">Tình trạng tồn kho</p>
+            {loading && !report ? (
+                <p className="py-16 text-center text-sm text-slate-500">Đang tải số liệu báo cáo...</p>
+            ) : report && (
+                <>
+                    <section aria-label="Chỉ số báo cáo" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                        <MetricCard label="Doanh thu" value={formatPrice(report.summary.revenue)} note="Đơn không bị hủy, gồm phí vận chuyển" color="text-blue-700" />
+                        <MetricCard label="Lợi nhuận ước tính" value={formatPrice(report.summary.estimatedProfit)} note="Tạm tính theo giá nhập hiện tại" color="text-emerald-700" />
+                        <MetricCard label="Đơn hàng" value={formatNumber(report.summary.orderCount)} note={`${formatNumber(report.summary.cancelledOrders)} đơn đã hủy`} color="text-violet-700" />
+                        <MetricCard label="Giá trị đơn trung bình" value={formatPrice(averageOrder)} note="Doanh thu / số đơn hợp lệ" color="text-indigo-700" />
+                        <MetricCard label="Khách hàng" value={formatNumber(report.summary.totalCustomers)} note={`+${formatNumber(report.summary.newCustomers)} khách mới trong kỳ`} color="text-cyan-700" />
+                        <MetricCard label="Sản phẩm" value={formatNumber(report.summary.productCount)} note={`${formatNumber(report.summary.totalStock)} sản phẩm còn trong kho`} color="text-slate-800" />
+                        <MetricCard label="Sắp hết hàng" value={formatNumber(report.summary.lowStock)} note="Cần theo dõi nhập hàng" color="text-amber-700" />
+                        <MetricCard label="Hết hàng" value={formatNumber(report.summary.outOfStock)} note="Sản phẩm đang có tồn kho bằng 0" color="text-red-700" />
+                    </section>
+
+                    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <h3 className="font-bold text-slate-900">Doanh thu {groupBy === "day" ? "theo ngày" : groupBy === "month" ? "theo tháng" : "theo năm"}</h3>
+                                <p className="mt-1 text-xs text-slate-500">{startDate} — {endDate}</p>
+                            </div>
+                            <span className="rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">{report.trend.length} mốc thời gian</span>
                         </div>
-                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-                            <MetricIcon name="warning" />
-                        </span>
-                    </div>
-                    <div className="mt-6 space-y-3">
-                        <div className="flex items-center justify-between rounded-xl bg-amber-50/70 px-4 py-3">
-                            <span className="text-sm text-slate-600">Sắp hết hàng</span>
-                            <span className="text-sm font-bold text-amber-700">{formatNumber(lowStock.length)}</span>
+                        {report.trend.length ? (
+                            <div className="mt-6 overflow-x-auto pb-2">
+                                <div className="flex h-56 min-w-full items-end gap-2" style={{ minWidth: `${Math.max(report.trend.length * 58, 480)}px` }}>
+                                    {report.trend.map((point) => (
+                                        <div key={point.period} className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2">
+                                            <div className="invisible whitespace-nowrap rounded bg-slate-900 px-2 py-1 text-[10px] text-white group-hover:visible">{formatPrice(point.revenue)}</div>
+                                            <div title={`${point.period}: ${formatPrice(point.revenue)}`} className="w-full max-w-12 rounded-t-md bg-blue-600 transition hover:bg-blue-800" style={{ height: `${Math.max((point.revenue / maxRevenue) * 100, point.revenue > 0 ? 3 : 0)}%` }} />
+                                            <span className="max-w-full truncate text-[10px] text-slate-500">{point.period}</span>
+                                            <span className="text-[10px] text-slate-400">{formatNumber(point.orderCount)} đơn</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        ) : <p className="py-14 text-center text-sm text-slate-500">Không có đơn hàng trong khoảng thời gian này.</p>}
+                    </section>
+
+                    <section className="grid gap-5 xl:grid-cols-2">
+                        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                            <div className="border-b border-slate-100 px-5 py-4">
+                                <h3 className="font-bold text-slate-900">Doanh thu theo hãng</h3>
+                            </div>
+                            {report.brands.length ? (
+                                <div className="overflow-x-auto">
+                                    <table className="w-full min-w-[480px] text-left text-sm">
+                                        <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-5 py-3">Hãng</th><th className="px-4 py-3 text-right">Số lượng</th><th className="px-5 py-3 text-right">Doanh thu</th></tr></thead>
+                                        <tbody className="divide-y divide-slate-100">
+                                            {report.brands.map((brand) => <tr key={brand.brand}><td className="px-5 py-3 font-medium text-slate-800">{brand.brand}</td><td className="px-4 py-3 text-right text-slate-600">{formatNumber(brand.quantity)}</td><td className="px-5 py-3 text-right font-semibold text-slate-800">{formatPrice(brand.revenue)}</td></tr>)}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            ) : <p className="px-5 py-10 text-center text-sm text-slate-500">Chưa có dữ liệu doanh thu theo hãng.</p>}
                         </div>
-                        <div className="flex items-center justify-between rounded-xl bg-red-50/70 px-4 py-3">
-                            <span className="text-sm text-slate-600">Hết hàng</span>
-                            <span className="text-sm font-bold text-red-700">{formatNumber(outOfStock.length)}</span>
+
+                        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                            <div className="border-b border-slate-100 px-5 py-4">
+                                <h3 className="font-bold text-slate-900">Top sản phẩm bán chạy</h3>
+                            </div>
+                            {report.topProducts.length ? (
+                                <div className="overflow-x-auto">
+                                    <table className="w-full min-w-[480px] text-left text-sm">
+                                        <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-5 py-3">Sản phẩm</th><th className="px-4 py-3 text-right">Đã bán</th><th className="px-5 py-3 text-right">Doanh thu</th></tr></thead>
+                                        <tbody className="divide-y divide-slate-100">
+                                            {report.topProducts.map((product) => <tr key={product.productId}><td className="px-5 py-3"><p className="max-w-[220px] truncate font-medium text-slate-800">{product.productName}</p><p className="mt-0.5 text-xs text-slate-400">{product.brand}</p></td><td className="px-4 py-3 text-right font-semibold text-blue-700">{formatNumber(product.quantity)}</td><td className="px-5 py-3 text-right text-slate-700">{formatPrice(product.revenue)}</td></tr>)}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            ) : <p className="px-5 py-10 text-center text-sm text-slate-500">Chưa có sản phẩm bán ra trong kỳ.</p>}
                         </div>
-                    </div>
-                    {lowStock.length > 0 || outOfStock.length > 0 ? (
-                        <div className="mt-5 border-t border-slate-100 pt-4">
-                            <p className="text-xs leading-5 text-slate-500">
-                                Một số sản phẩm cần được kiểm tra và bổ sung số lượng trong kho.
-                            </p>
-                            <Link href="/admin/products" className="mt-4 inline-flex text-sm font-semibold text-blue-700 hover:text-blue-900">
-                                Mở danh sách sản phẩm <span aria-hidden="true" className="ml-1">→</span>
-                            </Link>
+                    </section>
+
+                    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                        <h3 className="font-bold text-slate-900">Trạng thái đơn hàng trong kỳ</h3>
+                        <div className="mt-4 flex flex-wrap gap-3">
+                            {report.orderStatuses.map((item) => <div key={item.status} className="min-w-36 rounded-xl bg-slate-50 px-4 py-3"><p className="text-xs text-slate-500">{statusNames[item.status] || item.status}</p><p className="mt-1 text-xl font-bold text-slate-900">{formatNumber(item.count)}</p></div>)}
+                            {!report.orderStatuses.length && <p className="text-sm text-slate-500">Chưa có đơn hàng.</p>}
                         </div>
-                    ) : (
-                        <p className="mt-5 border-t border-slate-100 pt-4 text-xs leading-5 text-slate-500">
-                            Tồn kho đang ổn định, chưa có sản phẩm nào cần bổ sung.
-                        </p>
-                    )}
-                </aside>
-            </section>
+                    </section>
+                </>
+            )}
         </div>
     );
 }

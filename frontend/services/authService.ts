@@ -5,9 +5,12 @@ export interface Account {
     name: string;
     email: string;
     role: AccountRole;
+    staffLevel?: "quan_ly" | "nhan_vien" | null;
     phone: string;
     dateOfBirth: string;
     gender: string;
+    status?: "hoat_dong" | "vo_hieu_hoa";
+    createdAt?: string;
 }
 
 interface ApiResponse<T> {
@@ -56,10 +59,14 @@ export async function registerCustomer(data: {
 }
 
 export async function login(
-    role: AccountRole,
+    role: AccountRole | "all",
     data: { identifier: string; password: string; rememberMe: boolean }
 ) {
-    const path = role === "nhan_vien" ? "/login/staff" : "/login/customer";
+    const path = role === "all"
+        ? "/login"
+        : role === "nhan_vien"
+            ? "/login/staff"
+            : "/login/customer";
     return request<{ account: Account }>(path, {
         method: "POST",
         body: JSON.stringify(data),
@@ -85,4 +92,66 @@ export async function updateCustomerProfile(data: {
 
 export async function logout() {
     return request<never>("/logout", { method: "POST", body: "{}" });
+}
+
+export async function getManagedAccounts(
+    role: AccountRole,
+    search = ""
+) {
+    const params = new URLSearchParams({ role });
+    if (search.trim()) params.set("search", search.trim());
+    return request<{ items: Account[] }>(`/admin/accounts?${params}`, {
+        method: "GET",
+    });
+}
+
+export async function createManagedAccount(data: {
+    role: AccountRole;
+    staffLevel?: "quan_ly" | "nhan_vien";
+    fullName: string;
+    email: string;
+    phone: string;
+    dateOfBirth: string;
+    gender: string;
+    password: string;
+}) {
+    return request<{ account: Account }>("/admin/accounts", {
+        method: "POST",
+        body: JSON.stringify(data),
+    });
+}
+
+export async function updateManagedAccount(
+    accountId: number,
+    data: {
+        role: AccountRole;
+        staffLevel?: "quan_ly" | "nhan_vien";
+        fullName: string;
+        email: string;
+        phone: string;
+        dateOfBirth: string;
+        gender: string;
+    }
+) {
+    return request<{ account: Account }>(`/admin/accounts/${accountId}`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+    });
+}
+
+export async function updateManagedAccountStatus(
+    accountId: number,
+    role: AccountRole,
+    status: "hoat_dong" | "vo_hieu_hoa"
+) {
+    return request<never>(`/admin/accounts/${accountId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ role, status }),
+    });
+}
+
+export async function deleteManagedStaff(accountId: number) {
+    return request<never>(`/admin/accounts/${accountId}/staff`, {
+        method: "DELETE",
+    });
 }

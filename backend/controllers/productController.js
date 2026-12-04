@@ -1,5 +1,29 @@
 const sanPhamModel = require("../models/sanPhamModel");
 
+const isValidColorOptions = (options) =>
+    Array.isArray(options) &&
+    options.length <= 20 &&
+    new Set(options
+        .filter((option) => option?.MaMau !== undefined)
+        .map((option) => Number(option.MaMau))).size ===
+        options.filter((option) => option?.MaMau !== undefined).length &&
+    options.every((option) =>
+        option &&
+        typeof option.TenMau === "string" &&
+        option.TenMau.trim().length > 0 &&
+        option.TenMau.trim().length <= 50 &&
+        option.GiaBan !== "" &&
+        Number.isFinite(Number(option.GiaBan)) &&
+        Number(option.GiaBan) >= 0 &&
+        Number(option.GiaBan) <= 9999999999.99 &&
+        (option.MaMau === undefined ||
+            (Number.isSafeInteger(Number(option.MaMau)) && Number(option.MaMau) > 0)) &&
+        (option.Anh === undefined || option.Anh === null ||
+            (typeof option.Anh === "string" &&
+                option.Anh.length <= 1000 &&
+                (!option.Anh.startsWith("upload:") || /^upload:\d+$/.test(option.Anh))))
+    );
+
 const matchesImageSignature = (buffer, mimeType) => {
     if (mimeType === "image/jpeg") {
         return buffer.length >= 3 &&
@@ -54,7 +78,8 @@ const getValidatedProductRequest = (req, res) => {
         BaoHanh,
         TrangThai,
         DuongDanAnh,
-        DanhSachAnh
+        DanhSachAnh,
+        MauSac
     } = body;
 
     if (!MaSKU || !MaHang || !MaDM || !TenSP || GiaBan === undefined) {
@@ -76,8 +101,35 @@ const getValidatedProductRequest = (req, res) => {
         });
         return null;
     }
+    if (MauSac !== undefined && !isValidColorOptions(MauSac)) {
+        res.status(400).json({
+            success: false,
+            message: "Danh sách màu sắc không hợp lệ (tối đa 20 màu; mỗi màu cần tên và giá bán hợp lệ)."
+        });
+        return null;
+    }
 
     const files = req.files || [];
+    if (Array.isArray(DanhSachAnh) && DanhSachAnh.some((image) =>
+        image.startsWith("upload:") &&
+        (!/^upload:\d+$/.test(image) || Number(image.slice("upload:".length)) >= files.length)
+    )) {
+        res.status(400).json({
+            success: false,
+            message: "Danh sách ảnh tải lên không hợp lệ."
+        });
+        return null;
+    }
+    if (Array.isArray(MauSac) && MauSac.some((option) => {
+        const match = typeof option.Anh === "string" && option.Anh.match(/^upload:(\d+)$/);
+        return match && Number(match[1]) >= files.length;
+    })) {
+        res.status(400).json({
+            success: false,
+            message: "Ảnh màu được chọn không còn trong danh sách ảnh sản phẩm tải lên."
+        });
+        return null;
+    }
     if (files.some((file) => !matchesImageSignature(file.buffer, file.mimetype))) {
         res.status(400).json({
             success: false,
@@ -100,7 +152,8 @@ const getValidatedProductRequest = (req, res) => {
             BaoHanh,
             TrangThai,
             DuongDanAnh,
-            DanhSachAnh
+            DanhSachAnh,
+            MauSac
         },
         files
     };
@@ -208,6 +261,12 @@ const createProduct = async (req, res) => {
                 message: "Mã sản phẩm đã tồn tại"
             });
         }
+        if (error.code === "PRODUCT_COLOR_INVALID" || error.code === "PRODUCT_COLOR_IMAGE_INVALID") {
+            return res.status(400).json({
+                success: false,
+                message: error.message,
+            });
+        }
 
         res.status(500).json({
             success: false,
@@ -249,11 +308,51 @@ const updateProduct = async (req, res) => {
                 message: "Mã sản phẩm đã tồn tại"
             });
         }
+        if (error.code === "PRODUCT_COLOR_INVALID" || error.code === "PRODUCT_COLOR_IMAGE_INVALID") {
+            return res.status(400).json({
+                success: false,
+                message: error.message,
+            });
+        }
 
         res.status(500).json({
             success: false,
             message: "Không thể cập nhật sản phẩm",
             error: error.message
+        });
+    }
+};
+
+const updateInventory = async (req, res) => {
+    const stock = Number(req.body?.SoLuongTon);
+    const status = req.body?.TrangThai;
+
+    if (!Number.isSafeInteger(stock) || stock < 0 ||
+        !["ConHang", "SapHet", "NgungBan"].includes(status)) {
+        return res.status(400).json({
+            success: false,
+            message: "Số lượng tồn và trạng thái kho không hợp lệ"
+        });
+    }
+
+    try {
+        const updated = await sanPhamModel.updateInventory(req.params.id, stock, status);
+        if (!updated) {
+            return res.status(404).json({
+                success: false,
+                message: "Không tìm thấy sản phẩm"
+            });
+        }
+
+        res.json({
+            success: true,
+            message: "Cập nhật kho hàng thành công"
+        });
+    } catch (error) {
+        console.error("Lỗi cập nhật kho hàng:", error);
+        res.status(500).json({
+            success: false,
+            message: "Không thể cập nhật kho hàng"
         });
     }
 };
@@ -297,5 +396,6 @@ module.exports = {
     getProductImage,
     createProduct,
     updateProduct,
+    updateInventory,
     deleteProduct
 };

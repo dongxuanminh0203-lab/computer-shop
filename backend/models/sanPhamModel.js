@@ -1,6 +1,11 @@
 const db = require("../config/database");
 const crypto = require("crypto");
 const productReviewModel = require("./productReviewModel");
+const {
+    ensureColorTables,
+    listColorOptions,
+    syncColorOptions,
+} = require("./productColorModel");
 
 const imageUrlSql = (imageAlias, productAlias) => `
     CASE
@@ -10,8 +15,76 @@ const imageUrlSql = (imageAlias, productAlias) => `
     END
 `;
 
+let imageOrderColumnReady;
+
+const ensureImageOrderColumn = () => {
+    if (!imageOrderColumnReady) {
+        imageOrderColumnReady = (async () => {
+            const [columns] = await db.query(`
+                SELECT COLUMN_NAME
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                    AND TABLE_NAME = 'HinhAnh'
+                    AND COLUMN_NAME = 'ThuTuAnh'
+                LIMIT 1
+            `);
+            if (!columns.length) {
+                await db.query(
+                    "ALTER TABLE HinhAnh ADD COLUMN ThuTuAnh INT UNSIGNED NOT NULL DEFAULT 0",
+                );
+            }
+        })().catch((error) => {
+            imageOrderColumnReady = undefined;
+            throw error;
+        });
+    }
+    return imageOrderColumnReady;
+};
+
+const applyImageOrder = async (connection, productId, imageRefs, uploadedImageUrls) => {
+    const [images] = await connection.query(
+        `SELECT MaHA, DuongDan
+        FROM HinhAnh
+        WHERE MaSP = ?
+        ORDER BY LaAnhChinh DESC, ThuTuAnh ASC, MaHA ASC`,
+        [productId],
+    );
+    await connection.query(
+        "UPDATE HinhAnh SET LaAnhChinh = 0, ThuTuAnh = 0 WHERE MaSP = ?",
+        [productId],
+    );
+    const orderedIds = [];
+    if (imageRefs.length === 0) {
+        orderedIds.push(...images.map((image) => Number(image.MaHA)));
+    }
+    for (const reference of imageRefs) {
+        const uploadMatch = reference.match(/^upload:(\d+)$/);
+        const resolvedUrl = uploadMatch
+            ? uploadedImageUrls[Number(uploadMatch[1])]
+            : reference;
+        if (!resolvedUrl) continue;
+
+        const blobMatch = resolvedUrl.match(/\/api\/products\/(\d+)\/images\/(\d+)$/);
+        const image = blobMatch && Number(blobMatch[1]) === Number(productId)
+            ? images.find((item) => Number(item.MaHA) === Number(blobMatch[2]))
+            : images.find((item) => item.DuongDan === resolvedUrl);
+        if (image && !orderedIds.includes(Number(image.MaHA))) {
+            orderedIds.push(Number(image.MaHA));
+        }
+    }
+
+    for (const [index, imageId] of orderedIds.entries()) {
+        await connection.query(
+            "UPDATE HinhAnh SET LaAnhChinh = ?, ThuTuAnh = ? WHERE MaSP = ? AND MaHA = ?",
+            [index === 0 ? 1 : 0, index, productId, imageId],
+        );
+    }
+};
+
 // Lấy tất cả sản phẩm
 const getAllProducts = async () => {
+    await ensureColorTables();
+    await ensureImageOrderColumn();
     const [rows] = await db.query(`
         SELECT
             sp.MaSP,
@@ -33,7 +106,7 @@ const getAllProducts = async () => {
                 SELECT ${imageUrlSql("ha", "sp")}
                 FROM HinhAnh ha
                 WHERE ha.MaSP = sp.MaSP
-                ORDER BY ha.LaAnhChinh DESC, ha.MaHA ASC
+                ORDER BY ha.LaAnhChinh DESC, ha.ThuTuAnh ASC, ha.MaHA ASC
                 LIMIT 1
             ) AS AnhChinh
         FROM SanPham sp
@@ -48,6 +121,8 @@ const getAllProducts = async () => {
 
 // Lấy sản phẩm nổi bật cho trang chủ
 const getFeaturedProducts = async () => {
+    await ensureColorTables();
+    await ensureImageOrderColumn();
     const [rows] = await db.query(`
         SELECT
             sp.MaSP,
@@ -69,7 +144,7 @@ const getFeaturedProducts = async () => {
                 SELECT ${imageUrlSql("ha", "sp")}
                 FROM HinhAnh ha
                 WHERE ha.MaSP = sp.MaSP
-                ORDER BY ha.LaAnhChinh DESC, ha.MaHA ASC
+                ORDER BY ha.LaAnhChinh DESC, ha.ThuTuAnh ASC, ha.MaHA ASC
                 LIMIT 1
             ) AS AnhChinh
         FROM SanPham sp
@@ -86,6 +161,8 @@ const getFeaturedProducts = async () => {
 
 // Lấy sản phẩm theo ID
 const getProductById = async (id) => {
+    await ensureColorTables();
+    await ensureImageOrderColumn();
     const [rows] = await db.query(`
         SELECT
             sp.*,
@@ -95,7 +172,7 @@ const getProductById = async (id) => {
                 SELECT ${imageUrlSql("ha", "sp")}
                 FROM HinhAnh ha
                 WHERE ha.MaSP = sp.MaSP
-                ORDER BY ha.LaAnhChinh DESC, ha.MaHA ASC
+                ORDER BY ha.LaAnhChinh DESC, ha.ThuTuAnh ASC, ha.MaHA ASC
                 LIMIT 1
             ) AS AnhChinh
         FROM SanPham sp
@@ -113,12 +190,13 @@ const getProductById = async (id) => {
         FROM HinhAnh ha
         JOIN SanPham sp ON sp.MaSP = ha.MaSP
         WHERE ha.MaSP = ?
-        ORDER BY ha.LaAnhChinh DESC, ha.MaHA ASC
+        ORDER BY ha.LaAnhChinh DESC, ha.ThuTuAnh ASC, ha.MaHA ASC
     `, [id]);
 
     return {
         ...rows[0],
-        DanhSachAnh: images.map((image) => image.DuongDan)
+        DanhSachAnh: images.map((image) => image.DuongDan),
+        MauSac: await listColorOptions(id)
     };
 };
 
@@ -134,6 +212,8 @@ const getProductImage = async (productId, imageId) => {
 
 // Thêm sản phẩm
 const createProduct = async (productData, files = []) => {
+    await ensureColorTables();
+    await ensureImageOrderColumn();
     const connection = await db.getConnection();
 
     try {
@@ -197,14 +277,16 @@ const createProduct = async (productData, files = []) => {
                 : [];
 
         for (const [index, image] of imagePaths.entries()) {
+            if (/^upload:\d+$/.test(image)) continue;
             await connection.query(
                 "INSERT INTO HinhAnh (MaSP, DuongDan, LaAnhChinh) VALUES (?, ?, ?)",
                 [maSP, image, index === 0 ? 1 : 0]
             );
         }
 
+        const uploadedImageUrls = [];
         for (const [index, file] of files.entries()) {
-            await connection.query(`
+            const [imageResult] = await connection.query(`
                 INSERT INTO HinhAnh
                     (MaSP, DuongDan, LaAnhChinh, DuLieuAnh, LoaiMime)
                 VALUES (?, ?, ?, ?, ?)
@@ -215,7 +297,10 @@ const createProduct = async (productData, files = []) => {
                 file.buffer,
                 file.mimetype
             ]);
+            uploadedImageUrls.push(`/api/products/${maSP}/images/${imageResult.insertId}`);
         }
+        await applyImageOrder(connection, maSP, imagePaths, uploadedImageUrls);
+        await syncColorOptions(connection, maSP, productData.MauSac || [], uploadedImageUrls);
 
         await connection.commit();
 
@@ -243,18 +328,21 @@ const getImagePaths = (productData) => {
 };
 
 const updateProduct = async (id, productData, files = []) => {
+    await ensureColorTables();
+    await ensureImageOrderColumn();
     const connection = await db.getConnection();
 
     try {
         await connection.beginTransaction();
         const [existingProducts] = await connection.query(
-            "SELECT MaSP FROM SanPham WHERE MaSP = ? FOR UPDATE",
+            "SELECT MaSP, SoLuongTon, TrangThai FROM SanPham WHERE MaSP = ? FOR UPDATE",
             [id]
         );
         if (existingProducts.length === 0) {
             await connection.rollback();
             return null;
         }
+        const existingProduct = existingProducts[0];
 
         const {
             MaSKU,
@@ -282,12 +370,16 @@ const updateProduct = async (id, productData, files = []) => {
             MaDM,
             TenSP,
             MoTa || null,
-            GiaNhap || 0,
+            GiaNhap !== undefined ? GiaNhap : existingProduct.GiaNhap,
             GiaBan,
             GiaCu || null,
-            SoLuongTon || 0,
+            productData.SoLuongTon !== undefined
+                ? productData.SoLuongTon
+                : existingProduct.SoLuongTon,
             BaoHanh || null,
-            TrangThai || "ConHang",
+            productData.TrangThai !== undefined
+                ? productData.TrangThai
+                : existingProduct.TrangThai,
             id
         ]);
 
@@ -301,7 +393,20 @@ const updateProduct = async (id, productData, files = []) => {
             existingImages.map((image) => [image.MaHA, image])
         );
         const preservedIds = new Set();
+        const variantImageUrls = (productData.MauSac || [])
+            .map((option) => option.Anh)
+            .filter((image) => typeof image === "string" && !image.startsWith("upload:"));
+        for (const image of variantImageUrls) {
+            const blobMatch = image.match(/\/api\/products\/(\d+)\/images\/(\d+)$/);
+            const existing = blobMatch && Number(blobMatch[1]) === Number(id)
+                ? imagesById.get(Number(blobMatch[2]))
+                : existingImages.find((item) => item.DuongDan === image);
+            if (existing) preservedIds.add(existing.MaHA);
+        }
         const orderedImages = imagePaths.map((image) => {
+            if (/^upload:\d+$/.test(image)) {
+                return { upload: Number(image.slice("upload:".length)) };
+            }
             const blobMatch = image.match(/\/api\/products\/(\d+)\/images\/(\d+)$/);
             const existing = blobMatch && Number(blobMatch[1]) === Number(id)
                 ? imagesById.get(Number(blobMatch[2]))
@@ -324,23 +429,11 @@ const updateProduct = async (id, productData, files = []) => {
                 [id, ...idsToRemove]
             );
         }
-        if (preservedIds.size > 0) {
-            await connection.query(
-                `UPDATE HinhAnh SET LaAnhChinh = 0 WHERE MaSP = ? AND MaHA IN (${[...preservedIds].map(() => "?").join(",")})`,
-                [id, ...preservedIds]
-            );
-        }
-
         let hasPrimaryImage = false;
         for (const image of orderedImages) {
+            if (image.upload !== undefined) continue;
             if (image.id !== undefined) {
-                if (!hasPrimaryImage) {
-                    await connection.query(
-                        "UPDATE HinhAnh SET LaAnhChinh = 1 WHERE MaSP = ? AND MaHA = ?",
-                        [id, image.id]
-                    );
-                    hasPrimaryImage = true;
-                }
+                hasPrimaryImage = true;
                 continue;
             }
 
@@ -351,8 +444,9 @@ const updateProduct = async (id, productData, files = []) => {
             hasPrimaryImage = true;
         }
 
+        const uploadedImageUrls = [];
         for (const file of files) {
-            await connection.query(`
+            const [imageResult] = await connection.query(`
                 INSERT INTO HinhAnh
                     (MaSP, DuongDan, LaAnhChinh, DuLieuAnh, LoaiMime)
                 VALUES (?, ?, ?, ?, ?)
@@ -363,7 +457,17 @@ const updateProduct = async (id, productData, files = []) => {
                 file.buffer,
                 file.mimetype
             ]);
+            uploadedImageUrls.push(`/api/products/${id}/images/${imageResult.insertId}`);
             hasPrimaryImage = true;
+        }
+        await applyImageOrder(connection, id, imagePaths, uploadedImageUrls);
+        if (productData.MauSac !== undefined) {
+            await syncColorOptions(
+                connection,
+                id,
+                productData.MauSac,
+                uploadedImageUrls,
+            );
         }
 
         const [products] = await connection.query(`
@@ -372,7 +476,7 @@ const updateProduct = async (id, productData, files = []) => {
                     SELECT ${imageUrlSql("ha", "sp")}
                     FROM HinhAnh ha
                     WHERE ha.MaSP = sp.MaSP
-                    ORDER BY ha.LaAnhChinh DESC, ha.MaHA ASC
+                    ORDER BY ha.LaAnhChinh DESC, ha.ThuTuAnh ASC, ha.MaHA ASC
                     LIMIT 1
                 ) AS AnhChinh
             FROM SanPham sp
@@ -385,13 +489,14 @@ const updateProduct = async (id, productData, files = []) => {
             FROM HinhAnh ha
             JOIN SanPham sp ON sp.MaSP = ha.MaSP
             WHERE ha.MaSP = ?
-            ORDER BY ha.LaAnhChinh DESC, ha.MaHA ASC
+            ORDER BY ha.LaAnhChinh DESC, ha.ThuTuAnh ASC, ha.MaHA ASC
         `, [id]);
 
         await connection.commit();
         return {
             ...products[0],
-            DanhSachAnh: images.map((image) => image.DuongDan)
+            DanhSachAnh: images.map((image) => image.DuongDan),
+            MauSac: await listColorOptions(id, connection)
         };
     } catch (error) {
         await connection.rollback();
@@ -401,12 +506,27 @@ const updateProduct = async (id, productData, files = []) => {
     }
 };
 
+const updateInventory = async (id, stock, status) => {
+    const [result] = await db.query(`
+        UPDATE SanPham
+        SET SoLuongTon = ?, TrangThai = ?
+        WHERE MaSP = ?
+    `, [stock, status, id]);
+
+    return result.affectedRows > 0;
+};
+
 const deleteProduct = async (id) => {
+    await ensureColorTables();
     const connection = await db.getConnection();
 
     try {
         await connection.beginTransaction();
 
+        await connection.query(
+            "DELETE FROM SanPhamMauSac WHERE MaSP = ?",
+            [id]
+        );
         await connection.query(
             "DELETE FROM HinhAnh WHERE MaSP = ?",
             [id]
@@ -435,5 +555,6 @@ module.exports = {
     getProductImage,
     createProduct,
     updateProduct,
+    updateInventory,
     deleteProduct
 };

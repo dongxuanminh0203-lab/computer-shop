@@ -8,7 +8,7 @@ import { login, registerCustomer, type AccountRole } from "@/services/authServic
 
 interface AuthFormProps {
     mode: "login" | "register";
-    role: AccountRole;
+    role: AccountRole | "all";
 }
 
 const inputClassName =
@@ -22,6 +22,7 @@ export default function AuthForm({ mode, role }: AuthFormProps) {
 
     const isRegister = mode === "register";
     const isStaff = role === "nhan_vien";
+    const isUnifiedLogin = !isRegister && role === "all";
 
     const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -49,12 +50,18 @@ export default function AuthForm({ mode, role }: AuthFormProps) {
                 return;
             }
 
-            await login(role, {
+            const result = await login(role, {
                 identifier: String(formData.get("identifier") || ""),
                 password: String(formData.get("password") || ""),
                 rememberMe: formData.get("rememberMe") === "on",
             });
-            router.push(isStaff ? "/admin" : "/account");
+            const account = result.data?.account;
+            const staffLandingPage = account?.staffLevel === "quan_ly"
+                ? "/admin"
+                : "/admin/products";
+            router.push(account?.role === "nhan_vien" || isStaff
+                ? staffLandingPage
+                : "/account");
             router.refresh();
         } catch (requestError) {
             setError(
@@ -67,7 +74,9 @@ export default function AuthForm({ mode, role }: AuthFormProps) {
         }
     };
 
-    const title = isStaff
+    const title = isUnifiedLogin
+        ? "Đăng nhập"
+        : isStaff
         ? "Đăng nhập quản lý"
         : isRegister
             ? "Tạo tài khoản khách hàng"
@@ -82,7 +91,9 @@ export default function AuthForm({ mode, role }: AuthFormProps) {
                     </p>
                     <h1 className="mt-2 text-2xl font-bold">{title}</h1>
                     <p className="mt-2 text-sm text-blue-100">
-                        {isStaff
+                        {isUnifiedLogin
+                            ? "Dùng email hoặc số điện thoại khách hàng, hoặc email/mã nhân viên. Hệ thống sẽ tự nhận diện tài khoản."
+                            : isStaff
                             ? "Dành cho nhân viên được quản lý cấp tài khoản."
                             : "Mua sắm máy tính và thiết bị công nghệ dễ dàng."}
                     </p>
@@ -150,13 +161,21 @@ export default function AuthForm({ mode, role }: AuthFormProps) {
                         </>
                     ) : (
                         <label className="block text-sm font-medium text-gray-700">
-                            {isStaff ? "Mã nhân viên hoặc email công ty" : "Email hoặc số điện thoại"}
+                            {isUnifiedLogin
+                                ? "Email, số điện thoại hoặc mã nhân viên"
+                                : isStaff
+                                    ? "Mã nhân viên hoặc email công ty"
+                                    : "Email hoặc số điện thoại"}
                             <input
                                 name="identifier"
                                 autoComplete="username"
                                 required
                                 className={inputClassName}
-                                placeholder={isStaff ? "ma.nhanvien hoặc email@cptstore.vn" : "Email hoặc số điện thoại"}
+                                placeholder={isUnifiedLogin
+                                    ? "Email, số điện thoại hoặc mã nhân viên"
+                                    : isStaff
+                                        ? "ma.nhanvien hoặc email@cptstore.vn"
+                                        : "Email hoặc số điện thoại"}
                             />
                         </label>
                     )}
@@ -258,16 +277,11 @@ export default function AuthForm({ mode, role }: AuthFormProps) {
                                 <Link href="/register" className="font-medium text-blue-600 hover:underline">
                                     Đăng ký ngay
                                 </Link>
-                                <div className="mt-3">
-                                    <Link href="/employee/login" className="font-medium text-gray-700 hover:text-blue-600">
-                                        Đăng nhập quản lý
-                                    </Link>
-                                </div>
                             </>
                         )}
                     </div>
 
-                    {isStaff && (
+                    {isStaff && !isUnifiedLogin && (
                         <p className="text-center text-xs leading-5 text-gray-500">
                             Tài khoản quản lý do quản trị viên cấp; không có chức năng tự đăng ký.
                         </p>

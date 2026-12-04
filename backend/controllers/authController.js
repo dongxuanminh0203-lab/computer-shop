@@ -17,6 +17,7 @@ const publicAccount = (account) => ({
     name: account.HoTen,
     email: account.Email,
     role: account.VaiTro,
+    staffLevel: account.VaiTro === "nhan_vien" ? account.CapDo : null,
     phone: account.SoDienThoai || "",
     dateOfBirth: account.NgaySinh || "",
     gender: account.GioiTinh || ""
@@ -123,15 +124,29 @@ const login = (role) => async (req, res) => {
     }
 
     try {
-        const normalizedIdentifier = role === "khach_hang"
-            ? identifier.trim().toLowerCase().replace(/[\s()-]/g, "")
-            : identifier.trim().toLowerCase();
-        const account = role === "nhan_vien"
-            ? await authModel.findStaffByIdentifier(normalizedIdentifier)
-            : await authModel.findCustomerByIdentifier(normalizedIdentifier);
+        const normalizedIdentifier = role === "nhan_vien"
+            ? identifier.trim().toLowerCase()
+            : identifier.trim().toLowerCase().replace(/[\s()-]/g, "");
+        const accounts = role === "all"
+            ? [
+                await authModel.findStaffByIdentifier(identifier.trim().toLowerCase()),
+                await authModel.findCustomerByIdentifier(normalizedIdentifier)
+            ].filter(Boolean)
+            : [
+                role === "nhan_vien"
+                    ? await authModel.findStaffByIdentifier(normalizedIdentifier)
+                    : await authModel.findCustomerByIdentifier(normalizedIdentifier)
+            ].filter(Boolean);
+        let account = null;
+        for (const candidate of accounts) {
+            if (candidate.TrangThai === "hoat_dong" &&
+                await verifyPassword(password, candidate.MatKhau)) {
+                account = candidate;
+                break;
+            }
+        }
 
-        if (!account || account.TrangThai !== "hoat_dong" ||
-            !(await verifyPassword(password, account.MatKhau))) {
+        if (!account) {
             return res.status(401).json({
                 success: false,
                 message: "Tài khoản hoặc mật khẩu không chính xác."
@@ -252,11 +267,257 @@ const logout = (req, res) => {
     res.json({ success: true, message: "Đã đăng xuất." });
 };
 
+const normalizeManagedAccount = (account) => ({
+    id: account.MaTK,
+    name: account.HoTen,
+    email: account.Email,
+    role: account.VaiTro,
+    staffLevel: account.VaiTro === "nhan_vien" ? account.CapDo : null,
+    phone: account.SoDienThoai || "",
+    dateOfBirth: account.NgaySinh || "",
+    gender: account.GioiTinh || "",
+    status: account.TrangThai,
+    createdAt: account.NgayTao
+});
+
+const validateManagedAccount = (body, isCreate = false) => {
+    const fullName = typeof body.fullName === "string" ? body.fullName.trim() : "";
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const phone = typeof body.phone === "string" ? body.phone.replace(/[\s()-]/g, "") : "";
+    const dateOfBirth = typeof body.dateOfBirth === "string" ? body.dateOfBirth : "";
+    const gender = typeof body.gender === "string" ? body.gender : "";
+
+    if (!fullName || fullName.length > 150 ||
+        !emailPattern.test(email) || email.length > 254 ||
+        (phone && !phonePattern.test(phone)) ||
+        (dateOfBirth && (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth) ||
+            Number.isNaN(Date.parse(`${dateOfBirth}T00:00:00Z`)))) ||
+        (gender && !["Nam", "Nữ", "Khác"].includes(gender))) {
+        return { error: "Vui lòng kiểm tra họ tên, email, số điện thoại và ngày sinh." };
+    }
+
+    if (isCreate && (typeof body.password !== "string" ||
+        body.password.length < 8 || body.password.length > 128)) {
+        return { error: "Mật khẩu phải có từ 8 đến 128 ký tự." };
+    }
+
+    return {
+        value: {
+            fullName,
+            email,
+            phone,
+            dateOfBirth,
+            gender: gender || null
+        }
+    };
+};
+
+const getManagedAccounts = async (req, res) => {
+    const role = req.query.role;
+    if (!["khach_hang", "nhan_vien"].includes(role)) {
+        return res.status(400).json({ success: false, message: "Vai trò tài khoản không hợp lệ." });
+    }
+    if (role === "nhan_vien" && req.account.CapDo !== "quan_ly") {
+        return res.status(403).json({
+            success: false,
+            message: "Chỉ quản lý mới có quyền xem danh sách nhân viên."
+        });
+    }
+
+    try {
+        const accounts = await authModel.listAccountsByRole(
+            role,
+            typeof req.query.search === "string" ? req.query.search : ""
+        );
+        res.json({
+            success: true,
+            data: { items: accounts.map(normalizeManagedAccount) }
+        });
+    } catch (error) {
+        console.error("Lỗi tải danh sách tài khoản:", error);
+        res.status(500).json({ success: false, message: "Không thể tải danh sách tài khoản." });
+    }
+};
+
+const createManagedAccount = async (req, res) => {
+    const role = req.body?.role;
+    if (!["khach_hang", "nhan_vien"].includes(role)) {
+        return res.status(400).json({ success: false, message: "Vai trò tài khoản không hợp lệ." });
+    }
+    const staffLevel = req.body?.staffLevel;
+    if (role === "nhan_vien" && req.account.CapDo !== "quan_ly") {
+        return res.status(403).json({
+            success: false,
+            message: "Chỉ quản lý mới có quyền tạo tài khoản nhân viên."
+        });
+    }
+    if (role === "nhan_vien" && !["quan_ly", "nhan_vien"].includes(staffLevel)) {
+        return res.status(400).json({
+            success: false,
+            message: "Cấp quyền nhân viên không hợp lệ."
+        });
+    }
+
+    const validation = validateManagedAccount(req.body || {}, true);
+    if (validation.error) {
+        return res.status(400).json({ success: false, message: validation.error });
+    }
+
+    try {
+        const passwordHash = await hashPassword(req.body.password);
+        const id = await authModel.createManagedAccount({
+            ...validation.value,
+            passwordHash,
+            role,
+            staffLevel
+        });
+        const account = await authModel.findAccountById(id);
+        res.status(201).json({
+            success: true,
+            message: role === "khach_hang"
+                ? "Đã thêm tài khoản khách hàng."
+                : "Đã thêm tài khoản nhân viên.",
+            data: { account: normalizeManagedAccount(account) }
+        });
+    } catch (error) {
+        if (error.code === "ER_DUP_ENTRY") {
+            return res.status(409).json({
+                success: false,
+                message: "Email hoặc số điện thoại đã được sử dụng."
+            });
+        }
+        console.error("Lỗi tạo tài khoản quản trị:", error);
+        res.status(500).json({ success: false, message: "Không thể tạo tài khoản lúc này." });
+    }
+};
+
+const updateManagedAccount = async (req, res) => {
+    const accountId = Number(req.params.accountId);
+    const role = req.body?.role;
+    if (!Number.isSafeInteger(accountId) || accountId < 1 ||
+        !["khach_hang", "nhan_vien"].includes(role)) {
+        return res.status(400).json({ success: false, message: "Thông tin tài khoản không hợp lệ." });
+    }
+    const staffLevel = req.body?.staffLevel;
+    if (role === "nhan_vien" && req.account.CapDo !== "quan_ly") {
+        return res.status(403).json({
+            success: false,
+            message: "Chỉ quản lý mới có quyền cập nhật tài khoản nhân viên."
+        });
+    }
+    if (role === "nhan_vien" && !["quan_ly", "nhan_vien"].includes(staffLevel)) {
+        return res.status(400).json({
+            success: false,
+            message: "Cấp quyền nhân viên không hợp lệ."
+        });
+    }
+    if (accountId === req.account.MaTK && staffLevel !== "quan_ly") {
+        return res.status(400).json({
+            success: false,
+            message: "Không thể tự hạ cấp quyền tài khoản đang đăng nhập."
+        });
+    }
+
+    const validation = validateManagedAccount(req.body || {});
+    if (validation.error) {
+        return res.status(400).json({ success: false, message: validation.error });
+    }
+
+    try {
+        const updated = await authModel.updateManagedAccount(accountId, role, {
+            ...validation.value,
+            staffLevel: role === "nhan_vien" ? staffLevel : undefined
+        });
+        if (!updated) {
+            return res.status(404).json({ success: false, message: "Không tìm thấy tài khoản." });
+        }
+        const account = await authModel.findAccountById(accountId);
+        res.json({
+            success: true,
+            message: "Đã cập nhật tài khoản.",
+            data: { account: normalizeManagedAccount(account) }
+        });
+    } catch (error) {
+        if (error.code === "ER_DUP_ENTRY") {
+            return res.status(409).json({ success: false, message: "Email hoặc số điện thoại đã được sử dụng." });
+        }
+        console.error("Lỗi cập nhật tài khoản:", error);
+        res.status(500).json({ success: false, message: "Không thể cập nhật tài khoản." });
+    }
+};
+
+const updateManagedAccountStatus = async (req, res) => {
+    const accountId = Number(req.params.accountId);
+    const role = req.body?.role;
+    const status = req.body?.status;
+    if (!Number.isSafeInteger(accountId) || accountId < 1 ||
+        !["khach_hang", "nhan_vien"].includes(role) ||
+        !["hoat_dong", "vo_hieu_hoa"].includes(status)) {
+        return res.status(400).json({ success: false, message: "Thông tin trạng thái không hợp lệ." });
+    }
+    if (accountId === req.account.MaTK) {
+        return res.status(400).json({ success: false, message: "Không thể khóa chính tài khoản đang đăng nhập." });
+    }
+    if (role === "nhan_vien" && req.account.CapDo !== "quan_ly") {
+        return res.status(403).json({
+            success: false,
+            message: "Chỉ quản lý mới có quyền thay đổi trạng thái nhân viên."
+        });
+    }
+
+    try {
+        const updated = await authModel.updateManagedAccountStatus(accountId, role, status);
+        if (!updated) {
+            return res.status(404).json({ success: false, message: "Không tìm thấy tài khoản." });
+        }
+        res.json({
+            success: true,
+            message: status === "hoat_dong" ? "Đã mở khóa tài khoản." : "Đã khóa tài khoản."
+        });
+    } catch (error) {
+        console.error("Lỗi cập nhật trạng thái tài khoản:", error);
+        res.status(500).json({ success: false, message: "Không thể cập nhật trạng thái." });
+    }
+};
+
+const deleteManagedStaff = async (req, res) => {
+    const accountId = Number(req.params.accountId);
+    if (!Number.isSafeInteger(accountId) || accountId < 1) {
+        return res.status(400).json({ success: false, message: "Mã nhân viên không hợp lệ." });
+    }
+    if (accountId === req.account.MaTK) {
+        return res.status(400).json({ success: false, message: "Không thể xóa chính tài khoản đang đăng nhập." });
+    }
+
+    try {
+        const deleted = await authModel.deleteManagedStaff(accountId);
+        if (!deleted) {
+            return res.status(404).json({ success: false, message: "Không tìm thấy nhân viên." });
+        }
+        res.json({ success: true, message: "Đã xóa nhân viên." });
+    } catch (error) {
+        if (error.code === "ER_ROW_IS_REFERENCED_2") {
+            return res.status(409).json({
+                success: false,
+                message: "Không thể xóa nhân viên đã có dữ liệu liên quan."
+            });
+        }
+        console.error("Lỗi xóa nhân viên:", error);
+        res.status(500).json({ success: false, message: "Không thể xóa nhân viên." });
+    }
+};
+
 module.exports = {
+    createManagedAccount,
+    deleteManagedStaff,
     getCurrentAccount,
+    getManagedAccounts,
     loginCustomer: login("khach_hang"),
     loginStaff: login("nhan_vien"),
+    loginAny: login("all"),
     logout,
     registerCustomer,
-    updateCustomerProfile
+    updateCustomerProfile,
+    updateManagedAccount,
+    updateManagedAccountStatus
 };

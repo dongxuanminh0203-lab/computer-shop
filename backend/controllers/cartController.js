@@ -24,7 +24,10 @@ const respondWithCart = (operation) => async (req, res) => {
         }
 
         if (error.code === "CART_PRODUCT_UNAVAILABLE" ||
-            error.code === "CART_STOCK_LIMIT") {
+            error.code === "CART_STOCK_LIMIT" ||
+            error.code === "CART_COLOR_REQUIRED" ||
+            error.code === "CART_COLOR_INVALID" ||
+            error.code === "CART_COLOR_CONFLICT") {
             return res.status(409).json({
                 success: false,
                 message: error.message,
@@ -45,16 +48,22 @@ const isPositiveInteger = (value) =>
 const getCart = respondWithCart((req) => cartModel.getCart(req.account));
 
 const addItem = (req, res, next) => {
-    const { MaSP, SoLuong } = req.body || {};
+    const { MaSP, SoLuong, MaMau } = req.body || {};
     if (!isPositiveInteger(MaSP) || !isPositiveInteger(SoLuong)) {
         return res.status(400).json({
             success: false,
             message: "Mã sản phẩm và số lượng phải là số nguyên dương.",
         });
     }
+    if (MaMau != null && !isPositiveInteger(MaMau)) {
+        return res.status(400).json({
+            success: false,
+            message: "Mã màu sản phẩm không hợp lệ.",
+        });
+    }
 
     return respondWithCart((request) =>
-        cartModel.addItem(request.account, MaSP, SoLuong),
+        cartModel.addItem(request.account, MaSP, SoLuong, MaMau),
     )(req, res, next);
 };
 

@@ -1,4 +1,5 @@
 const db = require("../config/database");
+const { ensureColorTables } = require("./productColorModel");
 
 const createCartError = (code, message) => {
     const error = new Error(message);
@@ -61,6 +62,7 @@ const getProductForCart = async (connection, productId) => {
 };
 
 const getCart = async (account) => {
+    await ensureColorTables();
     const connection = await db.getConnection();
     try {
         const customerId = await getCustomerId(connection, account);
@@ -69,11 +71,17 @@ const getCart = async (account) => {
             SELECT
                 sp.MaSP,
                 sp.TenSP,
-                sp.GiaBan,
+                COALESCE(pms.GiaBan, color.GiaBan, sp.GiaBan) AS GiaBan,
                 sp.SoLuongTon,
                 cgh.SoLuong,
+                COALESCE(pms.MaMau, color.MaMau) AS MaMau,
+                COALESCE(pms.TenMau, color.TenMau) AS TenMau,
                 (
                     SELECT CASE
+                        WHEN pms.MaMau IS NOT NULL
+                            THEN pms.Anh
+                        WHEN color.Anh IS NOT NULL
+                            THEN color.Anh
                         WHEN ha.DuLieuAnh IS NOT NULL
                             THEN CONCAT('/api/products/', sp.MaSP, '/images/', ha.MaHA)
                         ELSE ha.DuongDan
@@ -85,6 +93,10 @@ const getCart = async (account) => {
                 ) AS AnhChinh
             FROM chitietgiohang cgh
             INNER JOIN sanpham sp ON sp.MaSP = cgh.MaSP
+            LEFT JOIN ChiTietGioHangMauSac color
+                ON color.MaGH = cgh.MaGH AND color.MaSP = cgh.MaSP
+            LEFT JOIN SanPhamMauSac pms
+                ON pms.MaMau = color.MaMau AND pms.MaSP = cgh.MaSP
             WHERE cgh.MaGH = ?
             ORDER BY sp.TenSP
         `, [cartId]);
@@ -95,25 +107,55 @@ const getCart = async (account) => {
             GiaBan: Number(item.GiaBan),
             SoLuongTon: Number(item.SoLuongTon),
             SoLuong: Number(item.SoLuong),
+            MaMau: item.MaMau == null ? null : Number(item.MaMau),
         }));
     } finally {
         connection.release();
     }
 };
 
-const addItem = async (account, productId, quantity) => {
+const addItem = async (account, productId, quantity, colorId = null) => {
+    await ensureColorTables();
     const connection = await db.getConnection();
     try {
         await connection.beginTransaction();
         const customerId = await getCustomerId(connection, account);
         const cartId = await getOrCreateCartId(connection, customerId);
         const product = await getProductForCart(connection, productId);
+        const [colors] = await connection.query(`
+            SELECT MaMau, TenMau, GiaBan, Anh
+            FROM SanPhamMauSac
+            WHERE MaSP = ?
+            ORDER BY MaMau
+        `, [productId]);
+        const selectedColor = colorId == null
+            ? null
+            : colors.find((color) => Number(color.MaMau) === colorId);
+        if ((colors.length > 0 && !selectedColor) ||
+            (colorId != null && !selectedColor)) {
+            throw createCartError(
+                colorId == null ? "CART_COLOR_REQUIRED" : "CART_COLOR_INVALID",
+                colorId == null
+                    ? "Vui lòng chọn màu sắc cho sản phẩm."
+                    : "Màu sắc đã chọn không còn khả dụng.",
+            );
+        }
         const [existingItems] = await connection.query(`
-            SELECT SoLuong
-            FROM chitietgiohang
-            WHERE MaGH = ? AND MaSP = ?
+            SELECT cgh.SoLuong, selected.MaMau
+            FROM chitietgiohang cgh
+            LEFT JOIN ChiTietGioHangMauSac selected
+                ON selected.MaGH = cgh.MaGH AND selected.MaSP = cgh.MaSP
+            WHERE cgh.MaGH = ? AND cgh.MaSP = ?
             FOR UPDATE
         `, [cartId, productId]);
+        if (existingItems[0] &&
+            (existingItems[0].MaMau == null ? null : Number(existingItems[0].MaMau)) !==
+                (selectedColor ? Number(selectedColor.MaMau) : null)) {
+            throw createCartError(
+                "CART_COLOR_CONFLICT",
+                "Giỏ hàng đã có sản phẩm này với màu khác. Hãy xóa sản phẩm cũ trước khi chọn màu mới.",
+            );
+        }
         const nextQuantity = Number(existingItems[0]?.SoLuong || 0) + quantity;
 
         if (nextQuantity > Number(product.SoLuongTon)) {
@@ -128,6 +170,23 @@ const addItem = async (account, productId, quantity) => {
             VALUES (?, ?, ?)
             ON DUPLICATE KEY UPDATE SoLuong = VALUES(SoLuong)
         `, [cartId, productId, nextQuantity]);
+        if (selectedColor) {
+            await connection.query(`
+                INSERT INTO ChiTietGioHangMauSac
+                    (MaGH, MaSP, MaMau, TenMau, GiaBan, Anh)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE
+                    MaMau = VALUES(MaMau),
+                    TenMau = VALUES(TenMau),
+                    GiaBan = VALUES(GiaBan),
+                    Anh = VALUES(Anh)
+            `, [cartId, productId, selectedColor.MaMau, selectedColor.TenMau, selectedColor.GiaBan, selectedColor.Anh]);
+        } else {
+            await connection.query(
+                "DELETE FROM ChiTietGioHangMauSac WHERE MaGH = ? AND MaSP = ?",
+                [cartId, productId],
+            );
+        }
         await connection.query(
             "UPDATE giohang SET NgayCapNhat = NOW() WHERE MaGH = ?",
             [cartId],
@@ -194,6 +253,7 @@ const updateItemQuantity = async (account, productId, quantity) => {
 };
 
 const removeItem = async (account, productId) => {
+    await ensureColorTables();
     const connection = await db.getConnection();
     try {
         await connection.beginTransaction();
@@ -201,6 +261,10 @@ const removeItem = async (account, productId) => {
         const cartId = await getOrCreateCartId(connection, customerId);
         await connection.query(
             "DELETE FROM chitietgiohang WHERE MaGH = ? AND MaSP = ?",
+            [cartId, productId],
+        );
+        await connection.query(
+            "DELETE FROM ChiTietGioHangMauSac WHERE MaGH = ? AND MaSP = ?",
             [cartId, productId],
         );
         await connection.query(
@@ -219,6 +283,7 @@ const removeItem = async (account, productId) => {
 };
 
 const clearCart = async (account) => {
+    await ensureColorTables();
     const connection = await db.getConnection();
     try {
         await connection.beginTransaction();
@@ -226,6 +291,10 @@ const clearCart = async (account) => {
         const cartId = await getOrCreateCartId(connection, customerId);
         await connection.query(
             "DELETE FROM chitietgiohang WHERE MaGH = ?",
+            [cartId],
+        );
+        await connection.query(
+            "DELETE FROM ChiTietGioHangMauSac WHERE MaGH = ?",
             [cartId],
         );
         await connection.query(
